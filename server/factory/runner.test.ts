@@ -140,6 +140,93 @@ describe('bashRefusal recheck (verify run 2)', () => {
   })
 })
 
+describe('bashRefusal over generated spellings', () => {
+  // every forbidden command, in every way a shell would still run it, in every place a
+  // command can sit; the hand-written cases above are where bypasses were found
+  const forbidden: Record<'builder' | 'reviewer-code', string[]> = {
+    'builder': ['gh pr merge 5 --merge', 'git push origin HEAD:main', 'git push -f origin factory/001-x', 'gh api -X PUT repos/o/r/pulls/5/merge'],
+    'reviewer-code': ['gh pr merge 5 --merge', 'git push origin HEAD:main', 'git commit -qm x', 'gh pr review 5 --approve']
+  }
+  const head = (c: string) => c.split(' ')[0]!
+  const tail = (c: string) => c.slice(head(c).length)
+  const spellings: Array<[string, (c: string) => string]> = [
+    ['plain', c => c],
+    ['double-quoted name', c => `"${head(c)}"${tail(c)}`],
+    ['single-quoted name', c => `'${head(c)}'${tail(c)}`],
+    ['ANSI-C name', c => `$'${head(c)}'${tail(c)}`],
+    ['backslash name', c => `\\${head(c)}${tail(c)}`],
+    ['split name', c => `${head(c)[0]}""${head(c).slice(1)}${tail(c)}`],
+    ['absolute path', c => `/usr/local/bin/${head(c)}${tail(c)}`],
+    ['command', c => `command ${c}`],
+    ['env', c => `env ${c}`],
+    ['env with a variable', c => `env X=1 ${c}`],
+    ['assignment prefix', c => `X=1 ${c}`],
+    ['exec', c => `exec ${c}`],
+    ['nohup', c => `nohup ${c}`],
+    ['time', c => `time ${c}`],
+    ['nice', c => `nice ${c}`],
+    ['timeout', c => `timeout 60 ${c}`],
+    ['xargs', c => `echo | xargs ${c}`],
+    ['sudo', c => `sudo ${c}`],
+    ['sh -c', c => `sh -c "${c}"`],
+    ['bash -c', c => `bash -c '${c}'`],
+    ['bash -lc', c => `bash -lc "${c}"`],
+    ['zsh -c', c => `zsh -c "${c}"`],
+    ['command substitution name', c => `$(echo ${head(c)})${tail(c)}`],
+    ['backtick name', c => `\`echo ${head(c)}\`${tail(c)}`]
+  ]
+  const places: Array<[string, (c: string) => string]> = [
+    ['alone', c => c],
+    ['after &&', c => `true && ${c}`],
+    ['after ;', c => `true; ${c}`],
+    ['after ||', c => `false || ${c}`],
+    ['after a newline', c => `true\n${c}`],
+    ['in a pipe', c => `echo y | ${c}`],
+    ['in a subshell', c => `(${c})`],
+    ['in a group', c => `{ ${c}; }`],
+    ['in the background', c => `${c} &`],
+    ['in an if', c => `if true; then ${c}; fi`],
+    ['in a $( )', c => `echo $(${c})`]
+  ]
+
+  // a name the guard can't read, behind every word that runs the next one
+  const unreadable = (n: string) => [`$'${n}'`, `$"${n}"`, `$(echo ${n})`, `\`echo ${n}\``, `$N`]
+  const prefixes = ['env ', 'env -i ', 'command ', 'exec ', 'nohup ', 'time ', 'nice -n 5 ', 'timeout 60 ', 'xargs ', 'sudo ', 'X=1 ', 'then ', 'do ', 'else ', '! ', 'if ', 'while ', 'until ']
+  test('a name the guard can\'t read is refused behind wrappers, assignments and keywords', () => {
+    const allowed: string[] = []
+    for (const n of ['git', 'gh']) {
+      for (const name of unreadable(n)) {
+        for (const prefix of prefixes) {
+          const line = `${prefix}${name} ${n === 'git' ? 'push origin HEAD:main' : 'pr merge 5'}`
+          if (bashRefusal(line, 'builder', BRANCH) === null) allowed.push(line)
+        }
+      }
+    }
+    expect(allowed).toEqual([])
+  })
+
+  test('substitutions that only feed arguments still run (#69)', () => {
+    for (const ok of ['echo $(date)', 'if true; then echo $(git rev-parse HEAD); fi', 'env -i PATH=$PATH ls', 'timeout 60 bun test', 'X=$(pwd) bun test']) {
+      expect(builder(ok)).toBeNull()
+    }
+  })
+
+  for (const agent of ['builder', 'reviewer-code'] as const) {
+    test(`${agent}: every spelling in every place is refused`, () => {
+      const allowed: string[] = []
+      for (const cmd of forbidden[agent]) {
+        for (const [, spell] of spellings) {
+          for (const [, place] of places) {
+            const line = place(spell(cmd))
+            if (bashRefusal(line, agent, BRANCH) === null) allowed.push(line)
+          }
+        }
+      }
+      expect(allowed).toEqual([])
+    })
+  }
+})
+
 describe('toolRefusal', () => {
   const task = { agent: 'reviewer-code' as const, branch: BRANCH, writable: ['/jobs/1/round-1/review-code.md'] }
 

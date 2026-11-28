@@ -124,6 +124,36 @@ function commandWords(command: string, depth = 0): string[][] {
 
 /** words that run the next word as a command */
 const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'sudo', 'nice', 'xargs', 'builtin', 'timeout'])
+/** shell keywords a command may follow (`then git …`) */
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!'])
+/** wrapper options that take the next word as their value (`nice -n 5`, `sudo -u x`, `xargs -I {}`) */
+const WRAPPER_VALUE = /^-[nsukgCIPLdE]$/
+/** a wrapper's bare number or duration (`timeout 60`) */
+const WRAPPER_NUMBER = /^\d+(\.\d+)?[smhd]?$/
+/** a substitution where a command's name goes, behind assignments, keywords, wrappers and their options */
+const NAMED_BY_SUBSTITUTION = /(^|[;&|\n(]|\$\(|`)\s*(?:(?:\w+=\S*|env|command|exec|nohup|time|sudo|nice|xargs|builtin|timeout|if|then|else|elif|do|while|until|!|-\S+|\d+(?:\.\d+)?[smhd]?)\s+)*(\$\(|`)/
+
+/** Where a command's name is in its words: past assignments, keywords, wrappers and their options. */
+function nameIndex(words: string[]): number {
+  let k = 0
+  let wrapped = false
+  while (k < words.length) {
+    const w = words[k]!
+    if (/^\w+=/.test(w) || KEYWORDS.has(w)) {
+      k++
+    } else if (WRAPPERS.has(w)) {
+      wrapped = true
+      k++
+    } else if (wrapped && w.startsWith('-')) {
+      k += WRAPPER_VALUE.test(w) ? 2 : 1
+    } else if (wrapped && WRAPPER_NUMBER.test(w)) {
+      k++
+    } else {
+      break
+    }
+  }
+  return k
+}
 
 /**
  * A command whose name comes from a variable, `eval`, a substitution, a glob
@@ -131,13 +161,11 @@ const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'sudo', 'ni
  * through the environment rewires what git does.
  */
 function opaqueCommand(command: string): string | null {
-  if (/(^|[;&|\n(]\s*)(\$\(|`)/.test(command)) return 'a command named by a substitution'
+  if (NAMED_BY_SUBSTITUTION.test(command)) return 'a command named by a substitution'
   for (const words of commandWords(command)) {
     if (words.some(w => /^(export\s+)?GIT_(CONFIG\w*|EXEC_PATH|SSH\w*|ASKPASS)=/.test(w))) return 'git configuration through the environment'
     if (words.some(w => /\$\{?IFS/.test(w))) return 'a command split with IFS'
-    let k = 0
-    while (k < words.length && (/^\w+=/.test(words[k]!) || WRAPPERS.has(words[k]!) || (k > 0 && WRAPPERS.has(words[k - 1]!) && words[k]!.startsWith('-')))) k++
-    const name = words[k]
+    const name = words[nameIndex(words)]
     if (name && (name.startsWith('$') || name === 'eval' || /[{}*?[\]]/.test(name))) return `a command named '${name}'`
   }
   return null
