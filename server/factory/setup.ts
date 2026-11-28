@@ -254,8 +254,9 @@ export async function baseChecks(repoDir: string, opts: { signal?: AbortSignal }
   }
 }
 
-/** what the SDK sandbox needs on each platform it supports */
-const SANDBOX_NEEDS: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ['sandbox-exec'], linux: ['bwrap', 'socat'] }
+/** what the SDK sandbox needs on each platform it supports; on Linux the runtime expands deny globs for bwrap with ripgrep */
+export const SANDBOX_NEEDS: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ['sandbox-exec'], linux: ['bwrap', 'socat', 'rg'] }
+const PACKAGE: Record<string, string> = { bwrap: 'bubblewrap', rg: 'ripgrep' }
 
 /**
  * Can the agent sandbox start here? Required once it's on: the runner fails
@@ -268,7 +269,7 @@ export function sandboxCheck(enabled: boolean, platform: NodeJS.Platform, has: (
   if (!needs) return { name, ok: false, optional: false, detail: `not supported on ${platform}: turn sandbox.enabled off` }
   const missing = needs.filter(cmd => !has(cmd))
   return missing.length
-    ? { name, ok: false, optional: false, detail: `missing ${missing.join(', ')}: install ${missing.map(c => c === 'bwrap' ? 'bubblewrap' : c).join(', ')} or turn sandbox.enabled off` }
+    ? { name, ok: false, optional: false, detail: `missing ${missing.join(', ')}: install ${missing.map(c => PACKAGE[c] ?? c).join(', ')} or turn sandbox.enabled off` }
     : { name, ok: true, optional: false, detail: `on (${needs.join(', ')})` }
 }
 

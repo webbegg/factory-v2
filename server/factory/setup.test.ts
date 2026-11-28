@@ -49,6 +49,12 @@ describe('sandboxCheck (#49)', () => {
     expect(c.detail).not.toContain('bwrap')
   })
 
+  test('on, Linux: the sandbox runtime also needs ripgrep (it expands deny globs for bwrap)', () => {
+    const c = sandboxCheck(true, 'linux', cmd => cmd !== 'rg')
+    expect(c.ok).toBe(false)
+    expect(c.detail).toBe('missing rg: install ripgrep or turn sandbox.enabled off')
+  })
+
   test('on, other platforms: unsupported', () => {
     const c = sandboxCheck(true, 'win32', all)
     expect(c.ok).toBe(false)
