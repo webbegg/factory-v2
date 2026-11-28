@@ -2,18 +2,35 @@ name: ci
 
 on: push
 
+permissions:
+  contents: read
+
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # the real-sandbox tests run where the sandbox can start: sandbox-exec
+        # on macOS, bubblewrap + socat + ripgrep on Linux (testing.ts realSandbox)
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+
+      - name: Install the Linux sandbox's commands
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bubblewrap socat ripgrep
+          # Ubuntu 24.04 keeps unprivileged user namespaces, which bubblewrap needs, behind AppArmor
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -26,3 +43,6 @@ jobs:
 
       - name: Test
         run: bun test
+
+      - name: Build
+        run: bun run build

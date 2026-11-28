@@ -11,17 +11,20 @@ import { GitHubIssues } from './issue'
 import type { CommitCheck, GitHubPort, GitPort, IssueData, Ports, PrState, ThreadKind } from './ports'
 import type { BuildInfo } from './provenance'
 import { Queue } from './queue'
+import { SANDBOX_NEEDS } from './setup'
 import { JobStore } from './store'
 import type { FactoryConfig, FactoryPaths, Job } from './types'
 
 export type Call = [string, ...unknown[]]
 
 /**
- * Tests that start the real gate sandbox: macOS ships sandbox-exec (Linux
- * needs bubblewrap and socat, which CI doesn't install), and a sandbox can't
- * start inside another, as when the factory gates its own repo (#68).
+ * Tests that start the real gate sandbox: wherever doctor's commands for it
+ * are installed (macOS ships sandbox-exec; Linux needs bubblewrap, socat and
+ * ripgrep, which CI's Linux job installs), and never inside another sandbox,
+ * as when the factory gates its own repo (#68).
  */
-export const realSandbox = process.platform === 'darwin' && process.env.SANDBOX_RUNTIME !== '1'
+export const realSandbox = process.env.SANDBOX_RUNTIME !== '1'
+  && (SANDBOX_NEEDS[process.platform]?.every(cmd => Bun.which(cmd) !== null) ?? false)
 
 /** the tree FakeGit reports for any ref without its own entry */
 export const FAKE_TREE = 'e'.repeat(40)
