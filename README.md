@@ -229,7 +229,9 @@ in the running factory and is not kept across a restart.
   the conflicted files. Only the builder reaches the network, and only for
   packages: the npm registry and the hosts in `domains`, never GitHub. The
   builder and the UX and UI reviewers may bind local ports for dev servers.
-  Model keys, GitHub tokens and `gh` config are hidden from every shell. The
+  Every environment variable named like a secret (the gate's rule below) and
+  the files the gate hides (`gh` config, SSH, cloud and Claude credentials,
+  `~/.factory`) are hidden from every shell. The
   factory names refs in full (`refs/remotes/origin/<base>`) whether the
   sandbox is on or not. Verified on macOS; Linux is untested. There is no browser
   under the sandbox, since Chrome can't start in it: agents that view pages are
