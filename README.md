@@ -81,7 +81,7 @@ agents (Claude Agent SDK). Every step writes one markdown file in
 Bun ≥ 1.4, git, an authenticated [`gh`](https://cli.github.com/) that can push
 to the repo, and Claude Code ≥ 2.1.257 (the agents run through it). Optional:
 `agent-browser`, so the UX and UI reviewers can look at pages (not under the
-sandbox, below), and for the agent sandbox on Linux, `bubblewrap` and `socat`
+sandbox, below), and for the agent sandbox on Linux, `bubblewrap`, `socat` and `ripgrep`
 (macOS has `sandbox-exec` built in).
 
 ## Use
