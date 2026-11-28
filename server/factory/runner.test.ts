@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { bashRefusal, NO_BROWSER, SANDBOX_BUILD, sandboxNote, sandboxSettings, toolRefusal } from './agents/runner'
 import type { AgentTask } from './agents/runner'
+import { SECRET_FILES as GATE_SECRET_FILES } from './gate-sandbox'
 
 const BRANCH = 'factory/001-x'
 const builder = (cmd: string) => bashRefusal(cmd, 'builder', BRANCH)
@@ -222,6 +223,23 @@ describe('sandboxSettings (#49)', () => {
       expect(env(s)).toEqual(expect.arrayContaining(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']))
       expect(files(s)).toEqual(expect.arrayContaining(['~/.ssh', '~/.config/gh', '~/.git-credentials', '~/.aws']))
     }
+  })
+
+  test('credentials: every secret-named variable in the factory\'s environment is hidden too, each once', () => {
+    const env = { NPM_TOKEN: 'x', AWS_SECRET_ACCESS_KEY: 'x', OPENAI_API_KEY: 'x', GH_TOKEN: 'x', PATH: '/bin', HOME: '/h', AUTHOR: 'me' }
+    for (const agent of ['builder', 'reviewer-code'] as const) {
+      const s = sandboxSettings(task(agent, ['/r/.factory/jobs/001-x/x.md']), env)!
+      const names = (s.credentials?.envVars ?? []).map(e => (e as { name: string }).name)
+      expect(names).toEqual(expect.arrayContaining(['NPM_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY']))
+      expect(names).not.toContain('PATH')
+      expect(names).not.toContain('AUTHOR')
+      expect(new Set(names).size).toBe(names.length)
+    }
+  })
+
+  test('credentials: shells can\'t read the files the gate hides, Claude\'s login and ~/.factory included', () => {
+    expect(builder.filesystem?.denyRead).toEqual(GATE_SECRET_FILES)
+    expect(GATE_SECRET_FILES).toEqual(expect.arrayContaining(['~/.claude/.credentials.json', '~/.claude.json', '~/.factory']))
   })
 
   test('agents are told what the sandbox changes for them', () => {
