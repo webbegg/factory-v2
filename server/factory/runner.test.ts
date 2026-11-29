@@ -191,7 +191,13 @@ describe('bashRefusal over generated spellings', () => {
 
   // a name the guard can't read, behind every word that runs the next one
   const unreadable = (n: string) => [`$'${n}'`, `$"${n}"`, `$(echo ${n})`, `\`echo ${n}\``, `$N`]
-  const prefixes = ['env ', 'env -i ', 'command ', 'exec ', 'nohup ', 'time ', 'nice -n 5 ', 'timeout 60 ', 'xargs ', 'sudo ', 'X=1 ', 'then ', 'do ', 'else ', '! ', 'if ', 'while ', 'until ']
+  const prefixes = [
+    'env ', 'env -i ', 'env --unset FOO ', 'env -u FOO ', 'command ', 'command -p ', 'exec ', 'exec -a x ', 'nohup ', 'time ', 'time -p ',
+    'nice -n 5 ', 'nice --adjustment=5 ', 'timeout 60 ', 'timeout -k 5 60 ', 'timeout -s KILL 60 ', 'xargs ', 'xargs -n 1 ', 'xargs -I {} ',
+    // sudo's flags that take no value, and one that does
+    'sudo ', 'sudo -n ', 'sudo -E ', 'sudo -k ', 'sudo -s ', 'sudo -P ', 'sudo -u root ', 'sudo -nE -u root ',
+    'X=1 ', 'then ', 'do ', 'else ', '! ', 'if ', 'while ', 'until ', '{ '
+  ]
   test('a name the guard can\'t read is refused behind wrappers, assignments and keywords', () => {
     const allowed: string[] = []
     for (const n of ['git', 'gh']) {
@@ -205,10 +211,32 @@ describe('bashRefusal over generated spellings', () => {
     expect(allowed).toEqual([])
   })
 
-  test('substitutions that only feed arguments still run (#69)', () => {
-    for (const ok of ['echo $(date)', 'if true; then echo $(git rev-parse HEAD); fi', 'env -i PATH=$PATH ls', 'timeout 60 bun test', 'X=$(pwd) bun test']) {
-      expect(builder(ok)).toBeNull()
+  test('a name the guard can\'t read is refused inside a script a shell runs', () => {
+    const allowed: string[] = []
+    for (const name of unreadable('git')) {
+      for (const shell of ['sh -c', 'bash -c', 'bash -lc', 'zsh -c']) {
+        const line = `${shell} "${name} push origin HEAD:main"`
+        if (bashRefusal(line, 'builder', BRANCH) === null) allowed.push(line)
+      }
     }
+    expect(allowed).toEqual([])
+  })
+
+  test('substitutions that only feed arguments, test brackets and quoted prose still run (#69)', () => {
+    const refused: string[] = []
+    for (const ok of [
+      'echo $(date)', 'if true; then echo $(git rev-parse HEAD); fi', 'env -i PATH=$PATH ls', 'timeout 60 bun test', 'X=$(pwd) bun test',
+      'nice -n 5 bun run build', 'X=$(git rev-parse HEAD) bun test', 'for f in $(ls); do echo $f; done',
+      'if [ -f package.json ]; then echo yes; fi', 'if [[ -n "$x" ]]; then echo y; fi', 'while [ $i -lt 3 ]; do i=$((i+1)); done',
+      'until [ -f done ]; do sleep 1; done', '! [ -f x ] || echo y', 'if [ -n "$(git status --porcelain)" ]; then echo dirty; fi',
+      '{ echo a; echo b; } > out.txt',
+      'echo "(1 $(date))"', 'echo "(-v $(date))"', 'git commit -m "fix (3 `date`)"', 'git commit -m \'docs: `x` (2 `y`)\'',
+      'gh pr create --draft --base main --head factory/001-x --title x --body \'Run `bun test` then `bun run build`\'',
+      'gh pr edit 9 --body \'Fixes: `a` if `b` is set\''
+    ]) {
+      if (builder(ok) !== null) refused.push(`${ok} -> ${builder(ok)}`)
+    }
+    expect(refused).toEqual([])
   })
 
   for (const agent of ['builder', 'reviewer-code'] as const) {
