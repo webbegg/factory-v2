@@ -6,7 +6,8 @@ permissions:
   contents: read
 
 jobs:
-  ci:
+  test:
+    name: test (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -47,3 +48,12 @@ jobs:
 
       - name: Build
         run: bun run build
+
+  # the one check branch protection requires: green only when every OS passed
+  ci:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every OS passed
+        run: test "${{ needs.test.result }}" = success
