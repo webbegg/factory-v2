@@ -231,7 +231,10 @@ in the running factory and is not kept across a restart.
   builder and the UX and UI reviewers may bind local ports for dev servers.
   Model keys, GitHub tokens and `gh` config are hidden from every shell. The
   factory names refs in full (`refs/remotes/origin/<base>`) whether the
-  sandbox is on or not. Verified on macOS; Linux is untested. There is no browser
+  sandbox is on or not. Verified on macOS (CI runs the sandbox tests there). On
+  Linux it also needs nested user namespaces for its seccomp step, which
+  GitHub's hosted Ubuntu runners refuse (`apply-seccomp: … nested userns is
+  capability-restricted`), so it is untested there. There is no browser
   under the sandbox, since Chrome can't start in it: agents that view pages are
   told to read the code and `curl` their dev server. For agents the sandbox
   covers shells only; Write and Edit stay with the guard above. The gate's
