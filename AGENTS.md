@@ -113,7 +113,10 @@ view; this file is for whoever changes the code.
   `server/middleware/session-landing.ts` (`tokenLanding`) answers that URL
   with a redirect without the token in its query that, only when it matches, sets the cookie
   and carries the token in a `#token=` fragment. `app/plugins/session.client.ts`
-  keeps it in `localStorage` (`app/utils/session.ts`) and `useBoard().act` sends it.
+  keeps it in `localStorage` (`app/utils/session.ts`) only once `POST /api/session`
+  (a no-op the guard checks) accepts it, since any page can link here with a
+  planted fragment, and drops it from the address bar with one router replace after
+  mount (a router hook dropping it on every navigation hung the tab); `useBoard().act` sends it.
   The 403's message is `SESSION_REQUIRED` (in `types.ts`), on which
   `useBoard()` sets `sessionMissing` and `app/app.vue` shows a plain message.
   Fixture mode has no session check. Keep every new write route a JSON POST, and keep GET routes

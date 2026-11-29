@@ -7,21 +7,30 @@
 // Relative, not `~~`: bun test loads this file too, and only Nuxt resolves the alias.
 import { SESSION_HEADER } from '../../server/factory/types'
 
+export { SESSION_HEADER }
+
 const KEY = 'factory.session'
 const PREFIX = '#token='
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
 
 /**
- * Keeps the token from `href`'s `#token=` fragment, if it has one, and returns
- * `href` without the fragment (null: nothing to rewrite). An empty token is
- * dropped but never replaces the kept one.
+ * Keeps the token from `href`'s `#token=` fragment, if it has one and
+ * `accepted` (the server) says it is this board's, and returns `href` without
+ * the fragment (null: nothing to rewrite). Any page can link here with a
+ * fragment of its choosing, so an empty, malformed or refused token is dropped
+ * and never replaces the kept one.
  */
-export function takeSessionToken(href: string, storage: Store): string | null {
+export async function takeSessionToken(href: string, storage: Store, accepted: (token: string) => Promise<boolean>): Promise<string | null> {
   const url = new URL(href)
   if (!url.hash.startsWith(PREFIX)) return null
-  const token = decodeURIComponent(url.hash.slice(PREFIX.length))
-  if (token) storage.setItem(KEY, token)
+  let token = ''
+  try {
+    token = decodeURIComponent(url.hash.slice(PREFIX.length))
+  } catch {
+    // a malformed fragment such as `#token=%`
+  }
+  if (token && await accepted(token).catch(() => false)) storage.setItem(KEY, token)
   url.hash = ''
   return url.toString()
 }

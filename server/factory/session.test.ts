@@ -97,19 +97,30 @@ describe('the tab\'s session token', () => {
     const m = new Map<string, string>()
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }
   }
+  const valid = (t: string) => Promise.resolve(t === 'abc')
 
-  test('taken from the landing fragment, which is then dropped; the query stays', () => {
+  test('taken from the landing fragment once the server accepts it, which is then dropped; the query stays', async () => {
     const s = store()
-    expect(takeSessionToken('http://localhost:4400/?job=001-a#token=abc', s)).toBe('http://localhost:4400/?job=001-a')
+    expect(await takeSessionToken('http://localhost:4400/?job=001-a#token=abc', s, valid)).toBe('http://localhost:4400/?job=001-a')
     expect(sessionHeaders(s)).toEqual({ [SESSION_HEADER]: 'abc' })
   })
 
-  test('no fragment, or another one, leaves the kept token alone', () => {
+  test('no fragment, or another one, leaves the kept token alone', async () => {
     const s = store()
-    expect(takeSessionToken('http://localhost:4400/#token=abc', s)).toBe('http://localhost:4400/')
-    expect(takeSessionToken('http://localhost:4400/?job=1', s)).toBeNull()
-    expect(takeSessionToken('http://localhost:4400/#section', s)).toBeNull()
-    expect(takeSessionToken('http://localhost:4400/#token=', s)).toBe('http://localhost:4400/')
+    expect(await takeSessionToken('http://localhost:4400/#token=abc', s, valid)).toBe('http://localhost:4400/')
+    expect(await takeSessionToken('http://localhost:4400/?job=1', s, valid)).toBeNull()
+    expect(await takeSessionToken('http://localhost:4400/#section', s, valid)).toBeNull()
+    expect(await takeSessionToken('http://localhost:4400/#token=', s, valid)).toBe('http://localhost:4400/')
+    expect(sessionHeaders(s)).toEqual({ [SESSION_HEADER]: 'abc' })
+  })
+
+  // any page, a job's dev server included, can link to the board with a fragment of its choosing
+  test('a planted or malformed token is dropped and never replaces the kept one', async () => {
+    const s = store()
+    await takeSessionToken('http://localhost:4400/#token=abc', s, valid)
+    expect(await takeSessionToken('http://localhost:4400/#token=planted', s, valid)).toBe('http://localhost:4400/')
+    expect(await takeSessionToken('http://localhost:4400/#token=%', s, valid)).toBe('http://localhost:4400/')
+    expect(await takeSessionToken('http://localhost:4400/#token=x', s, () => Promise.reject(new Error('offline')))).toBe('http://localhost:4400/')
     expect(sessionHeaders(s)).toEqual({ [SESSION_HEADER]: 'abc' })
   })
 
