@@ -222,6 +222,23 @@ describe('bashRefusal over generated spellings', () => {
     expect(allowed).toEqual([])
   })
 
+  test('a substitution-named command inside a quoted substitution, or a script fed to a shell another way, is refused', () => {
+    const allowed: string[] = []
+    for (const line of [
+      'echo "$( $(printf git) push origin HEAD:main )"', 'echo "$(true; $(printf git) push origin HEAD:main)"',
+      'echo "$(true; `printf git` push origin HEAD:main)"', 'X="$( $(printf git) push origin HEAD:main )"',
+      'if [ -n "$(true; $(printf git) push origin HEAD:main)" ]; then :; fi', 'echo "$(env $(printf git) push origin HEAD:main)"',
+      'bash -e -c \'true; $(printf git) push origin HEAD:main\'', 'bash -o pipefail -c \'true; $(printf git) push origin HEAD:main\'',
+      'bash -c -- \'true; $(printf git) push origin HEAD:main\'', 'bash -e -c "true; $(printf git) push origin HEAD:main"',
+      'echo \'true; $(printf git) push origin HEAD:main\' | bash', 'echo \'true; `printf git` push origin HEAD:main\' | sh',
+      'bash -s <<< \'true; $(printf git) push origin HEAD:main\'', 'find . -maxdepth 0 -exec sh -e -c \'true; $(printf git) push origin HEAD:main\' \\;',
+      'bash -e -c \'if true; then $N push origin HEAD:main; fi\''
+    ]) {
+      if (builder(line) === null) allowed.push(line)
+    }
+    expect(allowed).toEqual([])
+  })
+
   test('substitutions that only feed arguments, test brackets and quoted prose still run (#69)', () => {
     const refused: string[] = []
     for (const ok of [

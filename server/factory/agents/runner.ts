@@ -197,16 +197,27 @@ function nameCandidates(words: string[], script: boolean): { name: number, value
 /** a word the shell turns into something else before it runs it */
 const dynamic = (w: string) => w.startsWith('$') || w.startsWith('`') || w === 'eval'
 
+/** a substitution right after a separator, anywhere in the text, quoted or not: the shell may run it as a command */
+const SUBSTITUTION_AFTER_SEPARATOR = /(^|[;&|\n(]\s*)(\$\(|`)/
+
 /**
  * A command whose name comes from a variable, `eval`, a substitution, a glob
  * or brace expansion can't be read before it runs, and git config passed
- * through the environment rewires what git does. A shell's `-c` script is
- * read as code; any other quoted string only for what can't be quoted away
- * (a variable or `eval` as its first word), so prose with backticks still runs.
+ * through the environment rewires what git does. Every quoted string is read
+ * again as commands (a double-quoted substitution runs, and a single-quoted
+ * one may be fed to a shell); shell keywords are skipped only when the line
+ * runs a shell, so prose with backticks after "then" or "if" still runs.
+ * `quoted` is a quoted string's text: unless a shell runs it, one that starts
+ * with a substitution is an argument, so that substitution isn't a name.
  */
-function opaqueCommand(command: string, script = true, depth = 0): string | null {
-  const commands = shellCommands(command, script)
-  for (const words of commands) {
+function opaqueCommand(command: string, script = true, depth = 0, quoted = false): string | null {
+  const argument = quoted && !script
+  if (SUBSTITUTION_AFTER_SEPARATOR.test(command) && !(argument && /^\s*(\$\(|`)/.test(command) && !/[;&|\n(]\s*(\$\(|`)/.test(command))) {
+    return 'a command named by a substitution'
+  }
+  const commands = shellCommands(command, true)
+  for (const [i, all] of commands.entries()) {
+    const words = argument && i === 0 && all[0] === SUBSTITUTION ? all.slice(1) : all
     if (words.some(w => /^(export\s+)?GIT_(CONFIG\w*|EXEC_PATH|SSH\w*|ASKPASS)=/.test(w))) return 'git configuration through the environment'
     if (words.some(w => /\$\{?IFS/.test(w))) return 'a command split with IFS'
     const { name: k, values } = nameCandidates(words, script)
@@ -217,14 +228,12 @@ function opaqueCommand(command: string, script = true, depth = 0): string | null
     if (opaque !== undefined) return `a command named '${opaque}'`
   }
   if (depth >= 3) return null
-  for (const words of commands) {
-    for (let k = 0; k < words.length; k++) {
-      const w = words[k]!
-      if (!/[\s;&|`]|\$\(/.test(w)) continue
-      const runs = k >= 2 && SHELLS.has(basename(words[k - 2]!)) && /^-[a-zA-Z]*c[a-zA-Z]*$/.test(words[k - 1]!)
-      const why = opaqueCommand(w, runs, depth + 1)
-      if (why) return why
-    }
+  // a quoted string is code when this line runs a shell (`bash -e -c '…'`, `… | sh`, `sh -s <<< '…'`) or it sits in code a shell runs
+  const runsShell = (depth > 0 && script) || commands.some(words => words.some(w => SHELLS.has(basename(w))))
+  for (const w of commands.flat()) {
+    if (!/[\s;&|`]|\$\(/.test(w)) continue
+    const why = opaqueCommand(w, runsShell, depth + 1, true)
+    if (why) return why
   }
   return null
 }
