@@ -72,14 +72,23 @@ function toolTarget(input: unknown): string | null {
 // not a sandbox (a determined shell can still spell a command it can't read):
 // the orchestrator also checks what each agent changed after it runs.
 
-/** Words of each command in a shell line, split the way the shell splits them: quotes join, backslashes escape, separators outside quotes end a command. */
-function shellCommands(line: string): string[][] {
+/** the word `shellCommands` leaves where a substitution starts a word, with `mark` */
+const SUBSTITUTION = '$('
+
+/**
+ * Words of each command in a shell line, split the way the shell splits them:
+ * quotes join, backslashes escape, separators outside quotes end a command.
+ * With `mark`, a `$(` or backtick that starts a word leaves `SUBSTITUTION` there, so a
+ * command whose name is a substitution can be told from one that only takes one.
+ */
+function shellCommands(line: string, mark = false): string[][] {
   const s = line.replace(/\\\n/g, '')
   const out: string[][] = []
   let words: string[] = []
   let word = ''
   let quoted = false
   let quote: string | null = null
+  let tick = false
   const endWord = () => {
     if (word || quoted) words.push(word)
     word = ''
@@ -102,9 +111,14 @@ function shellCommands(line: string): string[][] {
     } else if (c === '\\') {
       if (i + 1 < s.length) word += s[++i]
     } else if (c === '$' && s[i + 1] === '(') {
+      if (mark && !word && !quoted) words.push(SUBSTITUTION)
       endCommand()
       i++
-    } else if (';|&\n`()'.includes(c)) {
+    } else if (c === '`') {
+      if (mark && !tick && !word && !quoted) words.push(SUBSTITUTION)
+      tick = !tick
+      endCommand()
+    } else if (';|&\n()'.includes(c)) {
       endCommand()
     } else if (/\s/.test(c)) {
       endWord()
@@ -125,21 +139,102 @@ function commandWords(command: string, depth = 0): string[][] {
 
 /** words that run the next word as a command */
 const WRAPPERS = new Set(['env', 'command', 'exec', 'nohup', 'time', 'sudo', 'nice', 'xargs', 'builtin', 'timeout'])
+/** shell keywords a command may follow in code a shell runs (`then git …`), and a group's braces */
+const KEYWORDS = new Set(['if', 'then', 'else', 'elif', 'do', 'while', 'until', '!', '{', '}'])
+/** for each wrapper, the options whose value is the next word: short letters (last in a bundle) and long names */
+const WRAPPER_VALUES: Record<string, { short: string, long: string[] }> = {
+  env: { short: 'uCS', long: ['--unset', '--chdir', '--split-string'] },
+  exec: { short: 'a', long: [] },
+  nice: { short: 'n', long: ['--adjustment'] },
+  timeout: { short: 'sk', long: ['--signal', '--kill-after'] },
+  xargs: { short: 'ILnPdEsa', long: ['--replace', '--max-lines', '--max-args', '--max-procs', '--delimiter', '--eof', '--arg-file', '--max-chars', '--process-slot-var'] },
+  sudo: { short: 'uUgpCDhrtTR', long: ['--user', '--other-user', '--group', '--prompt', '--close-from', '--chdir', '--host', '--role', '--type', '--command-timeout', '--chroot'] }
+}
+/** a wrapper's bare number or duration (`timeout 60`) */
+const WRAPPER_NUMBER = /^\d+(\.\d+)?[smhd]?$/
+/** shells whose `-c` argument is a script */
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
+
+function takesValue(wrapper: string, opt: string): boolean {
+  const v = WRAPPER_VALUES[wrapper]
+  if (!v) return false
+  // `--opt=value` carries its value
+  if (opt.startsWith('--')) return v.long.includes(opt)
+  // in a bundle (`-nu`) the first value letter takes the rest of the word, or the next word when it is last
+  const letters = opt.slice(1)
+  const at = [...letters].findIndex(l => v.short.includes(l))
+  return at >= 0 && at === letters.length - 1
+}
+
+/**
+ * Where a command's name may be in its words: past assignments, wrappers and
+ * their options (and, in code a shell runs, keywords). The word after each
+ * wrapper option is a candidate too, since whether it is the option's value
+ * or the command can't always be told.
+ */
+function nameCandidates(words: string[], script: boolean): { name: number, values: number[] } {
+  const values: number[] = []
+  let k = 0
+  let wrapper: string | null = null
+  while (k < words.length) {
+    const w = words[k]!
+    if (/^\w+=/.test(w) || (script && KEYWORDS.has(w))) {
+      k++
+    } else if (WRAPPERS.has(basename(w))) {
+      wrapper = basename(w)
+      k++
+    } else if (wrapper && w.startsWith('-')) {
+      values.push(k + 1)
+      k += takesValue(wrapper, w) ? 2 : 1
+    } else if (wrapper && WRAPPER_NUMBER.test(w)) {
+      k++
+    } else {
+      break
+    }
+  }
+  return { name: k, values }
+}
+
+/** a word the shell turns into something else before it runs it */
+const dynamic = (w: string) => w.startsWith('$') || w.startsWith('`') || w === 'eval'
+
+/** a substitution right after a separator, anywhere in the text, quoted or not: the shell may run it as a command */
+const SUBSTITUTION_AFTER_SEPARATOR = /(^|[;&|\n(]\s*)(\$\(|`)/
 
 /**
  * A command whose name comes from a variable, `eval`, a substitution, a glob
  * or brace expansion can't be read before it runs, and git config passed
- * through the environment rewires what git does.
+ * through the environment rewires what git does. Every quoted string is read
+ * again as commands (a double-quoted substitution runs, and a single-quoted
+ * one may be fed to a shell); shell keywords are skipped only when the line
+ * runs a shell, so prose with backticks after "then" or "if" still runs.
+ * `quoted` is a quoted string's text: unless a shell runs it, one that starts
+ * with a substitution is an argument, so that substitution isn't a name.
  */
-function opaqueCommand(command: string): string | null {
-  if (/(^|[;&|\n(]\s*)(\$\(|`)/.test(command)) return 'a command named by a substitution'
-  for (const words of commandWords(command)) {
+function opaqueCommand(command: string, script = true, depth = 0, quoted = false): string | null {
+  const argument = quoted && !script
+  if (SUBSTITUTION_AFTER_SEPARATOR.test(command) && !(argument && /^\s*(\$\(|`)/.test(command) && !/[;&|\n(]\s*(\$\(|`)/.test(command))) {
+    return 'a command named by a substitution'
+  }
+  const commands = shellCommands(command, true)
+  for (const [i, all] of commands.entries()) {
+    const words = argument && i === 0 && all[0] === SUBSTITUTION ? all.slice(1) : all
     if (words.some(w => /^(export\s+)?GIT_(CONFIG\w*|EXEC_PATH|SSH\w*|ASKPASS)=/.test(w))) return 'git configuration through the environment'
     if (words.some(w => /\$\{?IFS/.test(w))) return 'a command split with IFS'
-    let k = 0
-    while (k < words.length && (/^\w+=/.test(words[k]!) || WRAPPERS.has(words[k]!) || (k > 0 && WRAPPERS.has(words[k - 1]!) && words[k]!.startsWith('-')))) k++
+    const { name: k, values } = nameCandidates(words, script)
     const name = words[k]
-    if (name && (name.startsWith('$') || name === 'eval' || /[{}*?[\]]/.test(name))) return `a command named '${name}'`
+    if (name === SUBSTITUTION || values.some(v => words[v] === SUBSTITUTION)) return 'a command named by a substitution'
+    const opaque = values.map(v => words[v]).find(w => w !== undefined && dynamic(w))
+      ?? (name !== undefined && (dynamic(name) || (!['[', '[['].includes(name) && /[{}*?[\]]/.test(name))) ? name : undefined)
+    if (opaque !== undefined) return `a command named '${opaque}'`
+  }
+  if (depth >= 3) return null
+  // a quoted string is code when this line runs a shell (`bash -e -c '…'`, `… | sh`, `sh -s <<< '…'`) or it sits in code a shell runs
+  const runsShell = (depth > 0 && script) || commands.some(words => words.some(w => SHELLS.has(basename(w))))
+  for (const w of commands.flat()) {
+    if (!/[\s;&|`]|\$\(/.test(w)) continue
+    const why = opaqueCommand(w, runsShell, depth + 1, true)
+    if (why) return why
   }
   return null
 }

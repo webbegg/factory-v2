@@ -81,7 +81,7 @@ agents (Claude Agent SDK). Every step writes one markdown file in
 Bun ≥ 1.4, git, an authenticated [`gh`](https://cli.github.com/) that can push
 to the repo, and Claude Code ≥ 2.1.257 (the agents run through it). Optional:
 `agent-browser`, so the UX and UI reviewers can look at pages (not under the
-sandbox, below), and for the agent sandbox on Linux, `bubblewrap` and `socat`
+sandbox, below), and for the agent sandbox on Linux, `bubblewrap`, `socat` and `ripgrep`
 (macOS has `sandbox-exec` built in).
 
 ## Use
@@ -233,7 +233,10 @@ in the running factory and is not kept across a restart.
   the files the gate hides (`gh` config, SSH, cloud and Claude credentials,
   `~/.factory`) are hidden from every shell. The
   factory names refs in full (`refs/remotes/origin/<base>`) whether the
-  sandbox is on or not. Verified on macOS; Linux is untested. There is no browser
+  sandbox is on or not. Verified on macOS (CI runs the sandbox tests there). On
+  Linux it also needs nested user namespaces for its seccomp step, which
+  GitHub's hosted Ubuntu runners refuse (`apply-seccomp: … nested userns is
+  capability-restricted`), so it is untested there. There is no browser
   under the sandbox, since Chrome can't start in it: agents that view pages are
   told to read the code and `curl` their dev server. For agents the sandbox
   covers shells only; Write and Edit stay with the guard above. The gate's

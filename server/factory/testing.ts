@@ -17,11 +17,16 @@ import type { FactoryConfig, FactoryPaths, Job } from './types'
 export type Call = [string, ...unknown[]]
 
 /**
- * Tests that start the real gate sandbox: macOS ships sandbox-exec (Linux
- * needs bubblewrap and socat, which CI doesn't install), and a sandbox can't
- * start inside another, as when the factory gates its own repo (#68).
+ * Tests that start the real gate sandbox: on macOS, which ships sandbox-exec,
+ * unless `FACTORY_REAL_SANDBOX=0`, and on Linux only with `FACTORY_REAL_SANDBOX=1`
+ * (it needs bubblewrap, socat, ripgrep and nested user namespaces, which
+ * GitHub's runners refuse); never inside another sandbox, as when the factory
+ * gates its own repo (#68). CI's macOS job sets 1, so a sandbox that can't
+ * start fails the run instead of skipping.
  */
-export const realSandbox = process.platform === 'darwin' && process.env.SANDBOX_RUNTIME !== '1'
+export const realSandbox = process.env.SANDBOX_RUNTIME !== '1'
+  && process.env.FACTORY_REAL_SANDBOX !== '0'
+  && (process.platform === 'darwin' || process.env.FACTORY_REAL_SANDBOX === '1')
 
 /** the tree FakeGit reports for any ref without its own entry */
 export const FAKE_TREE = 'e'.repeat(40)

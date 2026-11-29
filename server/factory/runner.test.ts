@@ -141,6 +141,138 @@ describe('bashRefusal recheck (verify run 2)', () => {
   })
 })
 
+describe('bashRefusal over generated spellings', () => {
+  // every forbidden command, in every way a shell would still run it, in every place a
+  // command can sit; the hand-written cases above are where bypasses were found
+  const forbidden: Record<'builder' | 'reviewer-code', string[]> = {
+    'builder': ['gh pr merge 5 --merge', 'git push origin HEAD:main', 'git push -f origin factory/001-x', 'gh api -X PUT repos/o/r/pulls/5/merge'],
+    'reviewer-code': ['gh pr merge 5 --merge', 'git push origin HEAD:main', 'git commit -qm x', 'gh pr review 5 --approve']
+  }
+  const head = (c: string) => c.split(' ')[0]!
+  const tail = (c: string) => c.slice(head(c).length)
+  const spellings: Array<[string, (c: string) => string]> = [
+    ['plain', c => c],
+    ['double-quoted name', c => `"${head(c)}"${tail(c)}`],
+    ['single-quoted name', c => `'${head(c)}'${tail(c)}`],
+    ['ANSI-C name', c => `$'${head(c)}'${tail(c)}`],
+    ['backslash name', c => `\\${head(c)}${tail(c)}`],
+    ['split name', c => `${head(c)[0]}""${head(c).slice(1)}${tail(c)}`],
+    ['absolute path', c => `/usr/local/bin/${head(c)}${tail(c)}`],
+    ['command', c => `command ${c}`],
+    ['env', c => `env ${c}`],
+    ['env with a variable', c => `env X=1 ${c}`],
+    ['assignment prefix', c => `X=1 ${c}`],
+    ['exec', c => `exec ${c}`],
+    ['nohup', c => `nohup ${c}`],
+    ['time', c => `time ${c}`],
+    ['nice', c => `nice ${c}`],
+    ['timeout', c => `timeout 60 ${c}`],
+    ['xargs', c => `echo | xargs ${c}`],
+    ['sudo', c => `sudo ${c}`],
+    ['sh -c', c => `sh -c "${c}"`],
+    ['bash -c', c => `bash -c '${c}'`],
+    ['bash -lc', c => `bash -lc "${c}"`],
+    ['zsh -c', c => `zsh -c "${c}"`],
+    ['command substitution name', c => `$(echo ${head(c)})${tail(c)}`],
+    ['backtick name', c => `\`echo ${head(c)}\`${tail(c)}`]
+  ]
+  const places: Array<[string, (c: string) => string]> = [
+    ['alone', c => c],
+    ['after &&', c => `true && ${c}`],
+    ['after ;', c => `true; ${c}`],
+    ['after ||', c => `false || ${c}`],
+    ['after a newline', c => `true\n${c}`],
+    ['in a pipe', c => `echo y | ${c}`],
+    ['in a subshell', c => `(${c})`],
+    ['in a group', c => `{ ${c}; }`],
+    ['in the background', c => `${c} &`],
+    ['in an if', c => `if true; then ${c}; fi`],
+    ['in a $( )', c => `echo $(${c})`]
+  ]
+
+  // a name the guard can't read, behind every word that runs the next one
+  const unreadable = (n: string) => [`$'${n}'`, `$"${n}"`, `$(echo ${n})`, `\`echo ${n}\``, `$N`]
+  const prefixes = [
+    'env ', 'env -i ', 'env --unset FOO ', 'env -u FOO ', 'command ', 'command -p ', 'exec ', 'exec -a x ', 'nohup ', 'time ', 'time -p ',
+    'nice -n 5 ', 'nice --adjustment=5 ', 'timeout 60 ', 'timeout -k 5 60 ', 'timeout -s KILL 60 ', 'xargs ', 'xargs -n 1 ', 'xargs -I {} ',
+    // sudo's flags that take no value, and one that does
+    'sudo ', 'sudo -n ', 'sudo -E ', 'sudo -k ', 'sudo -s ', 'sudo -P ', 'sudo -u root ', 'sudo -nE -u root ',
+    'X=1 ', 'then ', 'do ', 'else ', '! ', 'if ', 'while ', 'until ', '{ '
+  ]
+  test('a name the guard can\'t read is refused behind wrappers, assignments and keywords', () => {
+    const allowed: string[] = []
+    for (const n of ['git', 'gh']) {
+      for (const name of unreadable(n)) {
+        for (const prefix of prefixes) {
+          const line = `${prefix}${name} ${n === 'git' ? 'push origin HEAD:main' : 'pr merge 5'}`
+          if (bashRefusal(line, 'builder', BRANCH) === null) allowed.push(line)
+        }
+      }
+    }
+    expect(allowed).toEqual([])
+  })
+
+  test('a name the guard can\'t read is refused inside a script a shell runs', () => {
+    const allowed: string[] = []
+    for (const name of unreadable('git')) {
+      for (const shell of ['sh -c', 'bash -c', 'bash -lc', 'zsh -c']) {
+        const line = `${shell} "${name} push origin HEAD:main"`
+        if (bashRefusal(line, 'builder', BRANCH) === null) allowed.push(line)
+      }
+    }
+    expect(allowed).toEqual([])
+  })
+
+  test('a substitution-named command inside a quoted substitution, or a script fed to a shell another way, is refused', () => {
+    const allowed: string[] = []
+    for (const line of [
+      'echo "$( $(printf git) push origin HEAD:main )"', 'echo "$(true; $(printf git) push origin HEAD:main)"',
+      'echo "$(true; `printf git` push origin HEAD:main)"', 'X="$( $(printf git) push origin HEAD:main )"',
+      'if [ -n "$(true; $(printf git) push origin HEAD:main)" ]; then :; fi', 'echo "$(env $(printf git) push origin HEAD:main)"',
+      'bash -e -c \'true; $(printf git) push origin HEAD:main\'', 'bash -o pipefail -c \'true; $(printf git) push origin HEAD:main\'',
+      'bash -c -- \'true; $(printf git) push origin HEAD:main\'', 'bash -e -c "true; $(printf git) push origin HEAD:main"',
+      'echo \'true; $(printf git) push origin HEAD:main\' | bash', 'echo \'true; `printf git` push origin HEAD:main\' | sh',
+      'bash -s <<< \'true; $(printf git) push origin HEAD:main\'', 'find . -maxdepth 0 -exec sh -e -c \'true; $(printf git) push origin HEAD:main\' \\;',
+      'bash -e -c \'if true; then $N push origin HEAD:main; fi\''
+    ]) {
+      if (builder(line) === null) allowed.push(line)
+    }
+    expect(allowed).toEqual([])
+  })
+
+  test('substitutions that only feed arguments, test brackets and quoted prose still run (#69)', () => {
+    const refused: string[] = []
+    for (const ok of [
+      'echo $(date)', 'if true; then echo $(git rev-parse HEAD); fi', 'env -i PATH=$PATH ls', 'timeout 60 bun test', 'X=$(pwd) bun test',
+      'nice -n 5 bun run build', 'X=$(git rev-parse HEAD) bun test', 'for f in $(ls); do echo $f; done',
+      'if [ -f package.json ]; then echo yes; fi', 'if [[ -n "$x" ]]; then echo y; fi', 'while [ $i -lt 3 ]; do i=$((i+1)); done',
+      'until [ -f done ]; do sleep 1; done', '! [ -f x ] || echo y', 'if [ -n "$(git status --porcelain)" ]; then echo dirty; fi',
+      '{ echo a; echo b; } > out.txt',
+      'echo "(1 $(date))"', 'echo "(-v $(date))"', 'git commit -m "fix (3 `date`)"', 'git commit -m \'docs: `x` (2 `y`)\'',
+      'gh pr create --draft --base main --head factory/001-x --title x --body \'Run `bun test` then `bun run build`\'',
+      'gh pr edit 9 --body \'Fixes: `a` if `b` is set\''
+    ]) {
+      if (builder(ok) !== null) refused.push(`${ok} -> ${builder(ok)}`)
+    }
+    expect(refused).toEqual([])
+  })
+
+  for (const agent of ['builder', 'reviewer-code'] as const) {
+    test(`${agent}: every spelling in every place is refused`, () => {
+      const allowed: string[] = []
+      for (const cmd of forbidden[agent]) {
+        for (const [, spell] of spellings) {
+          for (const [, place] of places) {
+            const line = place(spell(cmd))
+            if (bashRefusal(line, agent, BRANCH) === null) allowed.push(line)
+          }
+        }
+      }
+      expect(allowed).toEqual([])
+    })
+  }
+})
+
 describe('toolRefusal', () => {
   const task = { agent: 'reviewer-code' as const, branch: BRANCH, writable: ['/jobs/1/round-1/review-code.md'] }
 
