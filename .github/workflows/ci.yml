@@ -10,10 +10,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # the real-sandbox tests run where the sandbox can start: sandbox-exec
-        # on macOS, bubblewrap + socat + ripgrep on Linux (testing.ts realSandbox)
         os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # run the real-sandbox tests on every OS, failing instead of skipping if
+      # the sandbox can't start (testing.ts realSandbox)
+      FACTORY_REAL_SANDBOX: '1'
 
     steps:
       - name: Checkout
@@ -29,8 +31,10 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q bubblewrap socat ripgrep
-          # Ubuntu 24.04 keeps unprivileged user namespaces, which bubblewrap needs, behind AppArmor
+          # Ubuntu 24.04 keeps unprivileged user namespaces, which bubblewrap and its
+          # nested seccomp step need, behind AppArmor
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_unconfined=0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

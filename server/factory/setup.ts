@@ -255,7 +255,7 @@ export async function baseChecks(repoDir: string, opts: { signal?: AbortSignal }
 }
 
 /** what the SDK sandbox needs on each platform it supports; on Linux the runtime expands deny globs for bwrap with ripgrep */
-export const SANDBOX_NEEDS: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ['sandbox-exec'], linux: ['bwrap', 'socat', 'rg'] }
+const SANDBOX_NEEDS: Partial<Record<NodeJS.Platform, string[]>> = { darwin: ['sandbox-exec'], linux: ['bwrap', 'socat', 'rg'] }
 const PACKAGE: Record<string, string> = { bwrap: 'bubblewrap', rg: 'ripgrep' }
 
 /**
