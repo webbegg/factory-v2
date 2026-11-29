@@ -240,6 +240,14 @@ export interface RequestFacts {
   contentType?: string
   /** the value of the request's session cookie */
   session?: string
+  /** the value of its SESSION_HEADER header */
+  header?: string
+}
+
+/** The URL token `factory` printed, and the session cookie's own value. */
+export interface SessionTokens {
+  token: string
+  cookie: string
 }
 
 /**
@@ -249,9 +257,12 @@ export interface RequestFacts {
  * localhost ports where job dev servers run branch code, and cross-site or
  * same-site fetches, reads included. Writes must be JSON, which no form can send.
  * A local process sends no Origin at all, so every API call also needs the
- * session cookie set from the URL `factory` printed; `token` is null in fixture mode.
+ * session cookie set from the URL `factory` printed. Cookies ignore ports, so
+ * a job's dev server may receive that cookie: writes also need the URL token
+ * itself in SESSION_HEADER, which only the board's tab keeps. Reads need only
+ * the cookie (EventSource can't send headers). `tokens` is null in fixture mode.
  */
-export function requestRefusal(r: RequestFacts, token: string | null): { status: number, message: string } | null {
+export function requestRefusal(r: RequestFacts, tokens: SessionTokens | null): { status: number, message: string } | null {
   if (!isLocalHost(r.host)) return { status: 403, message: 'factory UI is local only' }
   if (!r.path.startsWith('/api/')) return null
   if (r.origin !== undefined) {
@@ -269,6 +280,9 @@ export function requestRefusal(r: RequestFacts, token: string | null): { status:
   if (r.method !== 'GET' && r.method !== 'HEAD' && !(r.contentType ?? '').startsWith('application/json')) {
     return { status: 415, message: 'send application/json' }
   }
-  if (token !== null && !tokenMatches(r.session, token)) return { status: 403, message: SESSION_REQUIRED }
+  if (tokens === null) return null
+  if (!tokenMatches(r.session, tokens.cookie)) return { status: 403, message: SESSION_REQUIRED }
+  const read = r.method === 'GET' || r.method === 'HEAD'
+  if (!read && !tokenMatches(r.header, tokens.token)) return { status: 403, message: SESSION_REQUIRED }
   return null
 }

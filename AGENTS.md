@@ -103,13 +103,20 @@ view; this file is for whoever changes the code.
   foreign Host headers, API calls from another Origin or with
   `Sec-Fetch-Site` other than same-origin/none, and non-JSON writes are
   refused, and so is every `/api/` call without the session cookie
-  (`factory_session_<port>`, `sessionCookieName`) matching `sessionToken()`
-  (`server/factory/session.ts`): one random token per process on a
+  (`factory_session_<port>`, `sessionCookieName`) matching `cookieToken()`,
+  and every write without `sessionToken()` in the `X-Factory-Session` header
+  (`SESSION_HEADER`; `server/factory/session.ts`): two random tokens per process on a
   `globalThis` `Symbol.for` slot, shared by the CLI and the Nitro bundle it
-  imports. The token never goes into `process.env` (agents and `checks.sh`
-  inherit it) or a file; `ui()` prints it in the board URL, and
+  imports. Cookies ignore ports, so a job's dev server may receive the cookie;
+  it must never be the printed token, and it alone never writes. The tokens never go into `process.env` (agents and `checks.sh`
+  inherit it) or a file; `ui()` prints `sessionToken()` in the board URL, and
   `server/middleware/session-landing.ts` (`tokenLanding`) answers that URL
-  with a redirect without the token that sets the cookie only when it matches.
+  with a redirect without the token in its query that, only when it matches, sets the cookie
+  and carries the token in a `#token=` fragment. `app/plugins/session.client.ts`
+  keeps it in `localStorage` (`app/utils/session.ts`) only once `POST /api/session`
+  (a no-op the guard checks) accepts it, since any page can link here with a
+  planted fragment, and drops it from the address bar with one router replace after
+  mount (a router hook dropping it on every navigation hung the tab); `useBoard().act` sends it.
   The 403's message is `SESSION_REQUIRED` (in `types.ts`), on which
   `useBoard()` sets `sessionMissing` and `app/app.vue` shows a plain message.
   Fixture mode has no session check. Keep every new write route a JSON POST, and keep GET routes
@@ -192,8 +199,9 @@ columns, a running job, one waiting on you, a two-round review, a merged job,
 activity events). It takes no `orchestrator.lock`, starts no jobs, runs no
 `gh`, `git` or `claude`, writes nothing, and answers every API write with a
 403. `FACTORY_PROJECT` is ignored in this mode, and it needs no token.
-Without fixtures the API needs the session cookie: the dev server prints a
-`?token=` URL (`server/plugins/session.ts`), which you open to set it. Stop only the server on your
+Without fixtures the API needs the session cookie and, for writes, the
+header: the dev server prints a `?token=` URL (`server/plugins/session.ts`),
+which you open to set both. Stop only the server on your
 port when done (`lsof -tiTCP:<n> -sTCP:LISTEN`).
 
 Never point a second board at a live project (`FACTORY_PROJECT=…` or the
