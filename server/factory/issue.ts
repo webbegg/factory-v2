@@ -7,6 +7,14 @@ import type { Job } from './types'
 /** Prefix of every comment the factory posts; it tells them apart from people's. */
 export const MARKER = '<!-- factory -->'
 
+/**
+ * The factory posts as the operator, so only the operator's comments with the
+ * marker are its own; anyone else can type the marker.
+ */
+export function fromFactory(c: { author: string, body: string }, operator: string): boolean {
+  return c.author === operator && c.body.startsWith(MARKER)
+}
+
 function quote(text: string): string {
   return (text.trim() || '(empty)').split('\n').map(line => `> ${line}`).join('\n')
 }
@@ -31,7 +39,7 @@ export function renderIssue(issue: IssueData, operator: string): string {
   if (comments.length) {
     lines.push('', '## Comments')
     for (const c of comments) {
-      const ours = c.body.startsWith(MARKER)
+      const ours = fromFactory(c, operator)
       const text = ours ? c.body.slice(MARKER.length) : c.body
       lines.push('', `### ${ours ? 'factory' : `@${c.author}`}, ${c.createdAt}`, '', quote(text))
     }
@@ -44,7 +52,7 @@ export function repliedSinceQuestion(issue: IssueData, operator: string): boolea
   let asked = false
   let replied = false
   for (const c of issue.comments) {
-    if (c.body.startsWith(MARKER)) {
+    if (fromFactory(c, operator)) {
       asked = true
       replied = false
     } else if (asked && (c.author === issue.author || c.author === operator)) {

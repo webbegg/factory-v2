@@ -1,5 +1,6 @@
 import { basename, join, resolve } from 'node:path'
 import type { SandboxSettings } from '@anthropic-ai/claude-agent-sdk'
+import { SECRET_FILES, secretEnvNames } from '../exec'
 import type { AgentName } from './prompts'
 
 export interface AgentEvent {
@@ -278,15 +279,16 @@ export function sandboxNote(agent: AgentName): string {
 const MODEL_ENV = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN']
 /** the factory pushes and opens PRs for a sandboxed builder, so no shell needs these either */
 const GITHUB_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN']
-const SECRET_FILES = ['~/.ssh', '~/.aws', '~/.gnupg', '~/.netrc', '~/.npmrc', '~/.docker/config.json', '~/.config/gh', '~/.git-credentials']
 
 /**
  * The SDK sandbox for one agent's shell: writes only to its own files, never
  * the repo's .git (the SDK grants a shell in a worktree the main .git, so it
  * is denied outright, and deny wins), network only for the builder's package
- * installs, and no credentials. Commands may not opt out.
+ * installs, and no credentials: the named model and GitHub variables plus
+ * every secret-named one in `env` (the gate's `scrubbedEnv` rule), and the
+ * gate's `SECRET_FILES`. Commands may not opt out.
  */
-export function sandboxSettings(task: Pick<AgentTask, 'agent' | 'cwd' | 'writable' | 'sandbox'>): SandboxSettings | undefined {
+export function sandboxSettings(task: Pick<AgentTask, 'agent' | 'cwd' | 'writable' | 'sandbox'>, env: Record<string, string | undefined> = process.env): SandboxSettings | undefined {
   if (!task.sandbox) return undefined
   const { gitDir, domains } = task.sandbox
   return {
@@ -305,7 +307,7 @@ export function sandboxSettings(task: Pick<AgentTask, 'agent' | 'cwd' | 'writabl
       allowLocalBinding: SERVES.has(task.agent)
     },
     credentials: {
-      envVars: [...MODEL_ENV, ...GITHUB_ENV].map(name => ({ name, mode: 'deny' as const }))
+      envVars: [...new Set([...MODEL_ENV, ...GITHUB_ENV, ...secretEnvNames(env)])].map(name => ({ name, mode: 'deny' as const }))
     }
   }
 }

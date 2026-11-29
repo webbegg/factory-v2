@@ -3,6 +3,10 @@ import { mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SandboxManager, type SandboxRuntimeConfig } from '@anthropic-ai/sandbox-runtime'
+import { SECRET_FILES } from './exec'
+
+/** never readable by branch code; the model and GitHub env vars are scrubbed before it starts */
+export { SECRET_FILES }
 
 /** what a gate run may reach: the repo's git dir (denied) and the hosts beyond the npm registry */
 export interface GateSandbox {
@@ -11,12 +15,6 @@ export interface GateSandbox {
 }
 
 const REGISTRY_HOSTS = ['registry.npmjs.org']
-/**
- * Never readable by branch code; the model and GitHub env vars are scrubbed
- * before it starts. Claude Code keeps its OAuth credentials in
- * ~/.claude/.credentials.json on Linux, and ~/.factory holds the factory's own state.
- */
-export const SECRET_FILES = ['~/.ssh', '~/.aws', '~/.gnupg', '~/.netrc', '~/.npmrc', '~/.docker/config.json', '~/.config/gh', '~/.git-credentials', '~/.claude/.credentials.json', '~/.claude.json', '~/.factory']
 
 /**
  * Where a worktree's checks keep their package caches between rounds: one

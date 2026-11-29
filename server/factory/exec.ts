@@ -41,6 +41,18 @@ function killGroup(pid: number | undefined, force = true) {
 const SECRET_NAME = /TOKEN|SECRET|PASSW(OR)?D|API_?KEY|PRIVATE_KEY|CREDENTIAL|(^|_)AUTH(_|$)/i
 
 /**
+ * Files no sandboxed shell (gate or agent) may read. Claude Code keeps its
+ * OAuth credentials in ~/.claude/.credentials.json on Linux, and ~/.factory
+ * holds the factory's own state.
+ */
+export const SECRET_FILES = ['~/.ssh', '~/.aws', '~/.gnupg', '~/.netrc', '~/.npmrc', '~/.docker/config.json', '~/.config/gh', '~/.git-credentials', '~/.claude/.credentials.json', '~/.claude.json', '~/.factory']
+
+/** The names in `source` that look like secrets, the ones `scrubbedEnv` drops. */
+export function secretEnvNames(source: Record<string, string | undefined> = process.env): string[] {
+  return Object.keys(source).filter(name => source[name] !== undefined && SECRET_NAME.test(name))
+}
+
+/**
  * The environment minus anything named like a secret. Branch code (install
  * scripts, tests) runs under it, so it never sees the factory's GitHub or
  * Anthropic credentials.
