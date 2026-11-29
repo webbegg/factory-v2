@@ -293,7 +293,11 @@ in the running factory and is not kept across a restart.
   as `curl` from a branch's tests, gets a 403. A browser without the cookie
   sees a page pointing to the terminal URL. Cookies are not scoped by port, so
   a job's dev server on `localhost` receives the board's cookie if you open it
-  in the same browser.
+  in the same browser. The cookie therefore carries a second random value, not
+  the printed token, and is enough only for reads: every API write also needs
+  the printed token in an `X-Factory-Session` header. The board's tab gets it
+  from the landing redirect's `#token=` fragment, which never reaches a server,
+  and keeps it in `localStorage`, which is per port.
 - Attached screenshots are uploaded to GitHub as user attachments of the
   project's repository (the way `gh issue create --attach` does it); nothing is
   committed or released. Anyone who can see the repository can open them:

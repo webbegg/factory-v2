@@ -145,9 +145,11 @@ describe('fixture mode', () => {
 
 describe('requestRefusal', () => {
   const token = 'a'.repeat(43)
+  const cookie = 'c'.repeat(43)
+  const tokens = { token, cookie }
   const req = (over: Partial<Parameters<typeof requestRefusal>[0]> = {}) => requestRefusal({
-    host: 'localhost:4400', method: 'POST', path: '/api/run', contentType: 'application/json', session: token, ...over
-  }, token)
+    host: 'localhost:4400', method: 'POST', path: '/api/run', contentType: 'application/json', session: cookie, header: token, ...over
+  }, tokens)
 
   test('the board\'s own requests pass', () => {
     expect(req({ origin: 'http://localhost:4400', fetchSite: 'same-origin' })).toBeNull()
@@ -177,26 +179,41 @@ describe('requestRefusal', () => {
   const write = { host: 'localhost:4400', method: 'POST', path: '/api/settings/config', contentType: 'application/json' }
 
   test('a write with no Origin and no cookie, or a wrong one, is refused when a token is set', () => {
-    expect(requestRefusal(write, token)).toEqual({ status: 403, message: SESSION_REQUIRED })
-    expect(requestRefusal({ ...write, session: 'b'.repeat(43) }, token)).toEqual({ status: 403, message: SESSION_REQUIRED })
-    expect(requestRefusal({ ...write, session: 'short' }, token)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    expect(requestRefusal({ ...write, header: token }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    expect(requestRefusal({ ...write, header: token, session: 'b'.repeat(43) }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    expect(requestRefusal({ ...write, header: token, session: 'short' }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    // the URL token is not the cookie
+    expect(requestRefusal({ ...write, header: token, session: token }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
   })
 
-  test('the same write with the matching cookie passes', () => {
-    expect(requestRefusal({ ...write, session: token }, token)).toBeNull()
+  test('the same write with the matching cookie and session header passes', () => {
+    expect(requestRefusal({ ...write, session: cookie, header: token }, tokens)).toBeNull()
   })
 
-  test('reads need the cookie too; pages and fixture mode don\'t', () => {
-    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/api/state' }, token)).toMatchObject({ status: 403 })
-    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/api/events' }, token)).toMatchObject({ status: 403 })
-    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/' }, token)).toBeNull()
+  // cookies ignore ports: a job's dev server on another localhost port receives the board's cookie
+  test('a write with the cookie alone, or the cookie as the header, is refused', () => {
+    expect(requestRefusal({ ...write, session: cookie }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    expect(requestRefusal({ ...write, session: cookie, header: cookie }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    expect(requestRefusal({ ...write, session: cookie, header: 'b'.repeat(43) }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    for (const method of ['PUT', 'DELETE', 'PATCH']) {
+      expect(requestRefusal({ ...write, method, session: cookie }, tokens)).toEqual({ status: 403, message: SESSION_REQUIRED })
+    }
+  })
+
+  test('reads need the cookie, not the header (EventSource can\'t send one); pages and fixture mode need neither', () => {
+    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/api/state' }, tokens)).toMatchObject({ status: 403 })
+    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/api/events', header: token }, tokens)).toMatchObject({ status: 403 })
+    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/api/events', session: cookie }, tokens)).toBeNull()
+    expect(requestRefusal({ host: 'localhost:4400', method: 'HEAD', path: '/api/state', session: cookie }, tokens)).toBeNull()
+    expect(requestRefusal({ host: 'localhost:4400', method: 'GET', path: '/' }, tokens)).toBeNull()
     expect(requestRefusal(write, null)).toBeNull()
     expect(SESSION_REQUIRED).not.toContain(token)
+    expect(SESSION_REQUIRED).not.toContain(cookie)
   })
 
   test('the earlier checks still come first', () => {
-    expect(requestRefusal({ ...write, host: 'evil.com' }, token)).toEqual({ status: 403, message: 'factory UI is local only' })
-    expect(requestRefusal({ ...write, contentType: 'text/plain' }, token)).toMatchObject({ status: 415 })
+    expect(requestRefusal({ ...write, host: 'evil.com' }, tokens)).toEqual({ status: 403, message: 'factory UI is local only' })
+    expect(requestRefusal({ ...write, contentType: 'text/plain' }, tokens)).toMatchObject({ status: 415 })
   })
 })
 

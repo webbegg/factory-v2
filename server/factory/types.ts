@@ -12,6 +12,8 @@ export const TERMINAL: ReadonlySet<Stage> = new Set(['merged', 'rejected'])
 export const WAITING: ReadonlySet<Stage> = new Set(['needs-info', 'needs-human'])
 /** The API's 403 without the session cookie; the board shows its own message on it. ASCII only: it is an HTTP status text. */
 export const SESSION_REQUIRED = 'open the board from the URL that factory printed in the terminal'
+/** The header that carries the URL token on API writes; the session cookie carries a different one. */
+export const SESSION_HEADER = 'x-factory-session'
 export type Risk = 'low' | 'medium' | 'high'
 export type Verdict = 'PASS' | 'CHANGES' | 'pending' | 'invalid'
 export type GateVerdict = 'PASS' | 'FAIL'

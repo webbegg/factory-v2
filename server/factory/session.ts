@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 
-export { SESSION_REQUIRED } from './types'
+export { SESSION_HEADER, SESSION_REQUIRED } from './types'
 
 // The CLI's modules and the bundled Nitro server it imports are two module
 // graphs in one process, so the token sits on globalThis, never in process.env,
@@ -9,6 +9,8 @@ const SLOT = Symbol.for('factory.session')
 
 interface Slot {
   token?: string
+  /** the session cookie's value, never the URL token: cookies ignore ports, so job dev servers may see it */
+  cookie?: string
   /** set by `factory ui`, which prints the board URL itself */
   announced?: boolean
 }
@@ -22,6 +24,12 @@ function slot(): Slot {
 export function sessionToken(): string {
   const s = slot()
   return s.token ??= randomBytes(32).toString('base64url')
+}
+
+/** This process's session cookie value, created on the first call; it opens no session and makes no write on its own. */
+export function cookieToken(): string {
+  const s = slot()
+  return s.cookie ??= randomBytes(32).toString('base64url')
 }
 
 /** Marks the board URL as printed by the CLI, so the dev-server plugin stays quiet. */
@@ -49,10 +57,12 @@ export function sessionCookieName(host: string | undefined): string {
 
 /**
  * The answer to opening the printed `/?token=<t>` URL, or null for any other
- * request: a redirect to the same page without the token, which sets the
- * session cookie only when the token matches.
+ * request: a redirect to the same page without the token in its query. Only
+ * when the token matches it sets the session cookie, to `cookie`, and hands
+ * the token to the tab in the fragment (`#token=<t>`), which never reaches a
+ * server; the tab sends it back on writes (SESSION_HEADER).
  */
-export function tokenLanding(r: { method: string, path: string, host?: string }, token: string): { location: string, cookie: string | null } | null {
+export function tokenLanding(r: { method: string, path: string, host?: string }, token: string, cookie: string): { location: string, cookie: string | null } | null {
   if (r.method !== 'GET' || r.path.startsWith('/api/')) return null
   const url = new URL(r.path, 'http://localhost')
   if (!url.searchParams.has('token')) return null
@@ -60,8 +70,6 @@ export function tokenLanding(r: { method: string, path: string, host?: string },
   url.searchParams.delete('token')
   // one leading slash: `//host` would be a redirect to another site
   const location = `/${url.pathname.replace(/^\/+/, '')}${url.search}`
-  const cookie = tokenMatches(given, token)
-    ? `${sessionCookieName(r.host)}=${token}; HttpOnly; SameSite=Strict; Path=/`
-    : null
-  return { location, cookie }
+  if (!tokenMatches(given, token)) return { location, cookie: null }
+  return { location: `${location}#token=${token}`, cookie: `${sessionCookieName(r.host)}=${cookie}; HttpOnly; SameSite=Strict; Path=/` }
 }

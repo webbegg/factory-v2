@@ -177,7 +177,7 @@ export function useBoard() {
   /** POSTs an action; shows the factory's refusal as a toast and returns null. */
   async function act<T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<T | null> {
     try {
-      const res = await $fetch<T>(path as '/api/run', { method: 'POST', body }) as T
+      const res = await $fetch<T>(path as '/api/run', { method: 'POST', body, headers: sessionHeaders(window.localStorage) }) as T
       refreshSoon()
       return res
     } catch (err) {
