@@ -2,7 +2,7 @@
 // URL selects, what Esc does, who writes each job file, which run action a job
 // offers, which stages are live, and each file tone's colour.
 import { describe, expect, test } from 'bun:test'
-import { COLUMNS, LIVE_STAGES, columnIndex, escapeAction, fileWriter, jobAction, selectedJobId, toneColor } from '../../app/utils/board'
+import { COLUMNS, LIVE_STAGES, columnIndex, escapeAction, fileWriter, formatDuration, jobAction, selectedJobId, toneColor } from '../../app/utils/board'
 import { STAGES } from './types'
 
 describe('columnIndex', () => {
@@ -125,5 +125,21 @@ describe('toneColor', () => {
     expect(toneColor('warn')).toBe('bg-warning')
     expect(toneColor('stop')).toBe('bg-error')
     expect(toneColor(null)).toBe('bg-accented')
+  })
+})
+
+describe('formatDuration', () => {
+  test('minutes, then hours and minutes, then days and hours, so a card never needs more than a few characters', () => {
+    expect(formatDuration(0)).toBe('0m')
+    expect(formatDuration(59)).toBe('59m')
+    expect(formatDuration(60)).toBe('1h00m')
+    expect(formatDuration(23 * 60 + 59)).toBe('23h59m')
+    expect(formatDuration(24 * 60)).toBe('1d0h')
+    expect(formatDuration(458 * 60 + 6)).toBe('19d2h')
+  })
+
+  test('a negative or fractional span rounds down to whole minutes, never below zero', () => {
+    expect(formatDuration(-5)).toBe('0m')
+    expect(formatDuration(90.9)).toBe('1h30m')
   })
 })

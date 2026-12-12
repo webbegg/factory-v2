@@ -1,5 +1,6 @@
 import type { FactoryConfig, Job, Stage } from '~~/server/factory/types'
 import type { FeedEntry, FeedKind } from '~/utils/feed'
+import { formatDuration } from '~/utils/board'
 import { SESSION_REQUIRED } from '~~/server/factory/types'
 
 export type { Job, Stage }
@@ -193,8 +194,7 @@ export function useBoard() {
 
 export function elapsed(job: Job): string {
   const end = job.ended ? Date.parse(job.ended) : Date.now()
-  const min = Math.max(0, Math.floor((end - Date.parse(job.started)) / 60000))
-  return min >= 60 ? `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m` : `${min}m`
+  return formatDuration((end - Date.parse(job.started)) / 60000)
 }
 
 export function riskColor(risk: string | null | undefined) {
