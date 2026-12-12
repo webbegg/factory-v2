@@ -52,6 +52,14 @@ export function toneColor(t: Tone): string {
   return t === 'good' ? 'bg-success' : t === 'warn' ? 'bg-warning' : t === 'stop' ? 'bg-error' : 'bg-accented'
 }
 
+/** A span in minutes as a card shows it: `42m`, `3h05m`, then `19d2h` from a day on, so it stays short. */
+export function formatDuration(minutes: number): string {
+  const min = Math.max(0, Math.floor(minutes))
+  if (min < 60) return `${min}m`
+  if (min < 24 * 60) return `${Math.floor(min / 60)}h${String(min % 60).padStart(2, '0')}m`
+  return `${Math.floor(min / (24 * 60))}d${Math.floor((min % (24 * 60)) / 60)}h`
+}
+
 /** Who writes a job file, for the viewer's empty state. */
 export function fileWriter(path: string): string {
   const name = path.split('/').pop() ?? path

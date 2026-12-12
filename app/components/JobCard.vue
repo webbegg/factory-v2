@@ -62,7 +62,7 @@ const chips = computed(() => roundChips(props.job, props.running ?? false))
           :state="c.state"
         />
       </div>
-      <div class="flex items-center gap-2 text-xs text-muted">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
         <UBadge
           v-if="job.intake?.risk"
           :label="job.intake.risk"
@@ -71,7 +71,7 @@ const chips = computed(() => roundChips(props.job, props.running ?? false))
           size="sm"
         />
         <span>${{ job.costUsd.toFixed(2) }}</span>
-        <span>{{ elapsed(job) }}</span>
+        <span class="whitespace-nowrap">{{ elapsed(job) }}</span>
       </div>
     </UCard>
   </NuxtLink>
