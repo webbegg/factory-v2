@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in factory-v2 doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: |
+        The smallest steps that show it. For something on the board, say whether it also
+        happens with `FACTORY_FIXTURES=1 bun run dev --port 3000`.
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: The output of `git rev-parse --short HEAD` in your factory-v2 clone.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Bun and Claude Code versions
+      description: The output of `bun --version` and `claude --version`.
+      placeholder: bun 1.4.4, claude 2.1.257
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      placeholder: macOS 15.2, Apple M2
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, job files or test output
+      description: |
+        For a job that went wrong, the relevant lines of `.factory/jobs/<job>/events.jsonl`
+        and the step's markdown file. Leave out anything private from your project.
+      render: shell
