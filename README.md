@@ -25,8 +25,8 @@ only the judgment steps are agents, and every step leaves a file you can read.
 
 > [!NOTE]
 > factory-v2 is pre-1.0 (version 0.1.0) and changes as it is used. It pushes branches and
-> merges pull requests on the repository you point it at, so start with `"concurrency": 1`,
-> protect the base branch on GitHub, and read every PR until you trust it.
+> merges pull requests on the repository you point it at, so start with `"concurrency": 1`
+> (`factory init` writes 3), protect the base branch on GitHub, and read every PR until you trust it.
 
 ## Why use it
 
@@ -46,13 +46,15 @@ that pipeline, with you as the place it stops when it shouldn't decide alone.
   for UI changes, a security reviewer for security ones. Each verdict is recorded against
   the commit it judged.
 - **You keep the last word.** An approver that isn't sure escalates: the PR is marked ready
-  and the board's Inbox offers Merge, Send feedback, Reject or Already merged.
+  and the board's Inbox offers Merge, Send feedback, Reject or Already merged. A job that
+  reaches its budget (`jobBudgetUsd`) comes to you too, and feedback or Merge gives it another.
 - **Everything is on disk.** Every step writes one markdown file in `.factory/jobs/<job>/`,
   plus an `events.jsonl` and a `provenance` block, so a stopped factory resumes where it was
   and every decision can be traced.
 - **Agents on a short leash.** Each agent may write only its own file, its shell is guarded,
   secrets are kept out of `checks.sh`, and an opt-in sandbox confines every agent shell and
-  the gate. Turns, minutes and dollars are capped per agent run and per job.
+  the gate. Turns, minutes and dollars are capped per agent run, and dollars and rounds per
+  job.
 
 ## A tour
 
@@ -65,7 +67,7 @@ The images are the board in fixture mode (`FACTORY_FIXTURES=1`), which serves th
 
 ## Quick start
 
-You need [Bun](https://bun.sh) 1.4 or later and git. To look at the board, that is all: its
+You need [Bun](https://bun.sh) 1.4.4 or later and git. To look at the board, that is all: its
 fixture mode serves sample jobs from [`fixtures/board/`](fixtures/board), runs no `gh`, git
 or Claude, writes nothing and needs no token.
 
@@ -87,13 +89,15 @@ for the agent sandbox on Linux, `bubblewrap`, `socat` and `ripgrep` (macOS has
 ```sh
 bun run build                                  # once, in this package
 cd ~/code/my-project
-bun ~/code/factory-v2/bin/factory.ts init      # .factory/, .gitignore lines, GitHub labels
+bun ~/code/factory-v2/bin/factory.ts init      # .factory/ with prompt addenda, .gitignore lines, GitHub labels
 # review .factory/checks.sh: lint, typecheck, tests, build; it must pass on main
 bun ~/code/factory-v2/bin/factory.ts doctor    # runs checks.sh on origin/main, checks mergeMethod, AGENTS.md
 bun ~/code/factory-v2/bin/factory.ts           # opens the printed board URL, http://localhost:4400/?token=…
 ```
 
-Then label an issue `factory`. The board's **Setup** page (`/setup`) runs the same checks as
+Then label an issue `factory` and press **Run queue**: the board starts paused, and reads the
+labelled issues each time you run the queue and when a job ends. **New request** (`/new`)
+files a `factory` issue from the board, screenshots included. The board's **Setup** page (`/setup`) runs the same checks as
 `factory doctor` and can run `factory init` for you.
 
 | Command | |
@@ -128,9 +132,11 @@ route → spec → build → gate (.factory/checks.sh) ─FAIL→ build
 Intake accepts, rescopes, rejects or asks the issue's author a question, and names the
 change's risk and the surfaces it touches; routing picks the reviewers and models from that.
 The builder works in its own git worktree and opens a draft PR. Each failed gate or review
-sends the job back to the builder, for a limited number of rounds (`maxRounds`). With `ci` set, a merge also waits for
-GitHub CI on the gated commit. The board shows every job live: columns per stage, each job's
-files and agent output, an Inbox of what waits on you, an activity feed, settings and setup.
+sends the job back to the builder, for a limited number of rounds (`maxRounds`). A merge also waits for GitHub CI on the
+gated commit, unless `ci.wait` is false. The board shows every job live: columns per stage, each job's
+files and agent output, an Inbox of what waits on you, an activity feed,
+setup, and a Settings page whose changes apply to the running engine. A job can be
+cancelled, resumed or retried from its panel, and a rejected one run again.
 
 ## What's inside
 
