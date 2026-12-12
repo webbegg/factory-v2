@@ -1,9 +1,116 @@
-# factory
+<div align="center">
 
-An issue-to-PR software factory you run inside a project. Label GitHub issues
-`factory`, start `factory`, and a fixed pipeline of agents takes each issue from
-intake to a merged pull request, or hands it to you with one concrete question.
-The board shows every job live.
+# factory-v2
+
+**Label a GitHub issue; get back a reviewed, gated, merged pull request, or one concrete question.**
+
+factory-v2 is an issue-to-PR software factory you run inside a project: a Bun CLI and a local
+web board. Issues labeled `factory` go through a fixed pipeline of Claude agents (intake,
+spec, build, review, approval) around your own checks, and end as a merged pull request or
+as a job that waits on you with one clear question. The orchestrator is plain TypeScript;
+only the judgment steps are agents, and every step leaves a file you can read.
+
+[![ci](https://github.com/webbegg/factory-v2/actions/workflows/ci.yml/badge.svg)](https://github.com/webbegg/factory-v2/actions/workflows/ci.yml)
+![Bun 1.4](https://img.shields.io/badge/bun-1.4-black)
+![platform: macOS | Linux](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey)
+![status: pre-1.0](https://img.shields.io/badge/status-pre--1.0-yellow)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-board-dark.png">
+  <img alt="The factory board: jobs moving through intake, spec, build, review, approve, needs you and done" src="docs/images/factory-board-light.png" width="800">
+</picture>
+
+</div>
+
+> [!NOTE]
+> factory-v2 is pre-1.0 (version 0.1.0) and changes as it is used. It pushes branches and
+> merges pull requests on the repository you point it at, so start with `"concurrency": 1`,
+> protect the base branch on GitHub, and read every PR until you trust it.
+
+## Why use it
+
+Coding agents can write a change; getting from an issue to a merged PR you would have
+accepted yourself takes more: a spec, checks that branch code can't edit, reviewers held to
+the commit they judged, a decision on merging, and a record of who did what. factory-v2 is
+that pipeline, with you as the place it stops when it shouldn't decide alone.
+
+- **Deterministic around the agents.** The stage machine is TypeScript, and each move is
+  justified by files on disk. Agents run only the judgment steps: intake, spec, build, the
+  reviews and the approval.
+- **Your checks decide.** The gate runs `.factory/checks.sh` as committed on
+  `origin/<base>`, and fails a branch that touches `.factory/` or any other protected path.
+  A merge syncs with the base and gates again first, and happens only through `gh pr merge`.
+- **Reviewers by risk and surface.** Intake rates each change's risk and the surfaces it
+  touches, and the config routes it to reviewers and models from that: UX and UI reviewers
+  for UI changes, a security reviewer for security ones. Each verdict is recorded against
+  the commit it judged.
+- **You keep the last word.** An approver that isn't sure escalates: the PR is marked ready
+  and the board's Inbox offers Merge, Send feedback, Reject or Already merged.
+- **Everything is on disk.** Every step writes one markdown file in `.factory/jobs/<job>/`,
+  plus an `events.jsonl` and a `provenance` block, so a stopped factory resumes where it was
+  and every decision can be traced.
+- **Agents on a short leash.** Each agent may write only its own file, its shell is guarded,
+  secrets are kept out of `checks.sh`, and an opt-in sandbox confines every agent shell and
+  the gate. Turns, minutes and dollars are capped per agent run and per job.
+
+## A tour
+
+| | |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-job-dark.png"><img alt="A job waiting on a decision, with its files and round" src="docs/images/factory-job-light.png"></picture> **A job**: the decision it waits on, every file its steps wrote, and its rounds | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-inbox-dark.png"><img alt="The Inbox: jobs waiting on you and on the issue's author" src="docs/images/factory-inbox-light.png"></picture> **Inbox**: what waits on you, and the questions sent to the issue's author |
+
+The images are the board in fixture mode (`FACTORY_FIXTURES=1`), which serves the sample jobs in
+[`fixtures/board/`](fixtures/board).
+
+## Quick start
+
+You need [Bun](https://bun.sh) 1.4 or later and git. To look at the board, that is all: its
+fixture mode serves sample jobs from [`fixtures/board/`](fixtures/board), runs no `gh`, git
+or Claude, writes nothing and needs no token.
+
+```sh
+git clone https://github.com/webbegg/factory-v2
+cd factory-v2
+bun install
+
+FACTORY_FIXTURES=1 bun run dev --port 3000   # then open http://localhost:3000
+```
+
+To run it on a real project you also need an authenticated
+[`gh`](https://cli.github.com/) that can push to the repo, and
+[Claude Code](https://github.com/anthropics/claude-code) 2.1.257 or later (the agents run
+through it). Optional: `agent-browser`, so the UX and UI reviewers can look at pages, and,
+for the agent sandbox on Linux, `bubblewrap`, `socat` and `ripgrep` (macOS has
+`sandbox-exec` built in).
+
+```sh
+bun run build                                  # once, in this package
+cd ~/code/my-project
+bun ~/code/factory-v2/bin/factory.ts init      # .factory/, .gitignore lines, GitHub labels
+# review .factory/checks.sh: lint, typecheck, tests, build; it must pass on main
+bun ~/code/factory-v2/bin/factory.ts doctor    # runs checks.sh on origin/main, checks mergeMethod, AGENTS.md
+bun ~/code/factory-v2/bin/factory.ts           # opens the printed board URL, http://localhost:4400/?token=…
+```
+
+Then label an issue `factory`. The board's **Setup** page (`/setup`) runs the same checks as
+`factory doctor` and can run `factory init` for you.
+
+| Command | |
+|---|---|
+| `factory [ui] [--port n] [--no-open]` | the board: run the queue, follow jobs, answer what waits on you |
+| `factory run [issue]` | headless: drain the queue (or one issue) and exit |
+| `factory status` | jobs, stages, PRs, cost, factory version |
+| `factory init` / `factory doctor` | set up / check a project (also on the board's Setup page) |
+| `factory --version` / `-v` | print the factory version |
+
+`factory` here is `bun <path to factory-v2>/bin/factory.ts`, run from the project's
+directory. Commit and push `.factory/config.json` and `.factory/checks.sh`: the gate and the
+agents use the copies on `origin/<base>`, never the working copy.
+[docs/usage.md](docs/usage.md) covers configuration, prompt overrides, limits, CI waits and
+deciding on escalated jobs.
+
+## How it works
 
 ```
 issue ─► intake ─┬─ NEEDS-INFO → asks the author on the issue, waits
@@ -18,298 +125,81 @@ route → spec → build → gate (.factory/checks.sh) ─FAIL→ build
                                 └ ESCALATE → PR ready, you decide (merge, feedback, reject)
 ```
 
-On the board, an escalated job's panel shows the PR head GitHub reports and has
-four actions sharing one text box, which only **Send feedback** requires:
+Intake accepts, rescopes, rejects or asks the issue's author a question, and names the
+change's risk and the surfaces it touches; routing picks the reviewers and models from that.
+The builder works in its own git worktree and opens a draft PR. Each failed gate or review
+sends the job back to the builder, for a limited number of rounds (`maxRounds`). With `ci` set, a merge also waits for
+GitHub CI on the gated commit. The board shows every job live: columns per stage, each job's
+files and agent output, an Inbox of what waits on you, an activity feed, settings and setup.
 
-- **Merge** overrides the escalation for that PR head: the factory syncs with
-  the base, gates again, and merges through `gh pr merge`, as after an APPROVE.
-  It writes `decision.md` as `APPROVE` with `BY: @<you>`, `OVERRIDE: yes`,
-  `COMMIT: <the head you saw>` and `OVERRIDES: decision-<k>.md` (the archived
-  ESCALATE, or `none`), then your text, if any, under `## Reason`. Merge is
-  refused if the PR head moved since the panel showed it, and the job comes
-  back to needs-human if the branch moved before the merge step's base sync
-  (the factory's own sync doesn't count). Its card then reads "merged by
-  override".
-- **Already merged** is for a PR you merged on GitHub: the job moves to merged
-  if GitHub shows it merged, and the action is refused otherwise.
-- **Send feedback** sends the builder another round with your text. Text that
-  reads like an approval ("merge", "merged", "go on", "lgtm") first asks
-  "Did you mean Merge?", with Merge, Send as feedback anyway, or Back.
-- **Reject** rejects the job, with your text as the reason if you gave one.
+## What's inside
 
-Gating again reuses the round gate's pass, without re-running
-`checks.sh`, when the sync left HEAD unchanged and `origin/<base>` is still the
-`BASE:` that pass recorded. A PR you merge by hand on GitHub moves its job to merged.
-The factory reads the PR on GitHub before it acts on feedback, an answer, a
-reject or a builder round: a PR already merged moves the job to merged, and a
-PR closed on GitHub sends a builder round to needs-human and refuses feedback or
-an answer (a reject still rejects, without closing the PR again). A `gh pr
-merge` that fails while GitHub shows the PR merged, as when its response is
-lost, ends in merged, noted in `merge-checks.md`.
+| Path | What it is |
+| --- | --- |
+| [`bin/factory.ts`](bin/factory.ts) | The `factory` CLI entry point |
+| [`server/factory/`](server/factory) | The engine, plain TypeScript: stage machine, store, queue, gate, merge, orchestrator, `gh` and git adapters, setup and doctor |
+| [`server/factory/agents/`](server/factory/agents) | The agents' built-in prompts and the Claude Agent SDK runner with its write and shell guard |
+| [`server/api/`](server/api) | The board's API routes, over the running factory |
+| [`server/middleware/`](server/middleware) | The local-only and session checks, and fixture mode's refusal of writes |
+| [`app/`](app) | The board: a Nuxt UI single-page app |
+| [`fixtures/board/`](fixtures/board) | The sample project that fixture mode serves |
+| [`.factory/`](.factory) | The factory's own config and `checks.sh` for this repository |
 
-Right before `gh pr merge` the factory fetches `origin/<base>` again. If it
-moved since the merge gate (another merge landed during the CI wait, say), the
-job syncs, gates, pushes and waits for CI again in the same round; each
-earlier `merge-checks.md` stays as `merge-checks-<k>.md`. After two such
-repeats a base that is still moving sends the job to needs-human. After a
-`merge` or `squash` merge the factory compares the merge commit's tree with
-the gated commit's; when they differ, or GitHub shows no merge commit, the
-job goes to needs-human with both commits named. Nothing is ever reverted and
-the branch is kept. Every merge leaves a record in `merge.md` and `job.json`
-`merge`: `by` (`factory` after an APPROVE, `operator` after your Merge,
-`external` for a PR merged outside the factory), the approved, gated, base
-and merge commits, `treeVerified` (`null` for `rebase` and external merges),
-`ci` (`passed`, `none-seen` or `off`) and any overrides. The merged sweep
-skips a job whose `treeVerified` is `false`; it moves to merged only when you
-act on it, and keeps its record.
+## Testing
 
-The board's **Inbox** lists what waits on you: escalated (needs-human) jobs and
-stalled jobs, each once. Jobs whose intake asked the issue's author a question
-are listed apart, under "Waiting on the author", and don't count. The tab title
-shows that count, e.g. `(2) Factory`, as does the Inbox badge in the header.
-Browser notifications for a job that newly needs your call or stalls are opt-in:
-turn them on in Settings, which is the only place the browser asks for
-permission. The choice is kept per browser, and notifications arrive only while
-the board is open.
-
-The orchestrator is deterministic TypeScript; only the judgment steps are
-agents (Claude Agent SDK). Every step writes one markdown file in
-`.factory/jobs/<job>/`, so a stopped factory resumes where it was.
-
-## Requirements
-
-Bun ≥ 1.4, git, an authenticated [`gh`](https://cli.github.com/) that can push
-to the repo, and Claude Code ≥ 2.1.257 (the agents run through it). Optional:
-`agent-browser`, so the UX and UI reviewers can look at pages (not under the
-sandbox, below), and for the agent sandbox on Linux, `bubblewrap`, `socat` and `ripgrep`
-(macOS has `sandbox-exec` built in).
-
-## Use
-
-```bash
-bun install && bun run build           # once, in this package
-cd ~/code/my-project
-bun ~/code/factory-v2/bin/factory.ts init     # .factory/, .gitignore lines, GitHub labels
-# review .factory/checks.sh: lint, typecheck, tests, build; it must pass on main
-bun ~/code/factory-v2/bin/factory.ts doctor   # runs checks.sh on origin/main, checks mergeMethod, AGENTS.md
-bun ~/code/factory-v2/bin/factory.ts          # opens the printed board URL, http://localhost:4400/?token=…
+```sh
+bun test                                   # engine and UI helpers
+bun run lint && bun run typecheck && bun run test && bun run build   # everything, as .factory/checks.sh runs it
 ```
 
-`factory doctor` runs `checks.sh` as committed on `origin/<base>` in a
-temporary worktree, the way the gate does (a red base fails every job), checks
-that the repo allows the configured `mergeMethod`, and warns when `AGENTS.md`
-(or `CLAUDE.md`) never mentions a port, since UX/UI reviewers need the
-dev-server instructions to look at the app.
+The engine's tests use the fakes in
+[`server/factory/testing.ts`](server/factory/testing.ts) instead of real `gh`, git remotes
+or Claude, so they run offline and need no credentials. The tests that start the real
+sandbox run by default on macOS and are skipped elsewhere; `FACTORY_REAL_SANDBOX=1` turns them
+on, `FACTORY_REAL_SANDBOX=0` turns them off, and they always skip inside the sandbox itself
+(`SANDBOX_RUNTIME=1`). CI runs lint, typecheck, tests and build on macOS and Ubuntu, with the
+real-sandbox tests required on macOS.
 
-The board's **Setup** page (`/setup`) runs the same checks as `factory doctor`,
-except the slow base run, which has its own **Run checks on base** button; it
-can run `factory init` for you and shows `.factory/checks.sh`; it works before
-the project has a `.factory/`.
+## Status and platforms
 
-The **New request** form and a job's feedback / answer box accept screenshots:
-**Add screenshot** captures one frame of a screen or window, and you can paste
-or drop images too. Up to 5 images per message, 5 MB each, PNG, JPEG or WebP.
-They are uploaded when you send and appended to the text as markdown images.
+- **Pre-1.0.** The package is version 0.1.0 and not published; run it from a clone.
+  Configuration and the files a job writes can still change.
+- **macOS and Linux.** CI runs on both. The opt-in sandbox is verified on macOS only: on Linux
+  it needs nested user namespaces, which GitHub's hosted Ubuntu runners refuse, so it is
+  untested there. Windows isn't tested, and the sandbox doesn't support it.
+- **Built on Claude Code.** The agents run through the Claude Agent SDK and need Claude Code
+  2.1.257 or later; `factory doctor` checks the version.
 
-| Command | |
-|---|---|
-| `factory [ui] [--port n] [--no-open]` | the board: run the queue, follow jobs, answer what waits on you |
-| `factory run [issue]` | headless: drain the queue (or one issue) and exit |
-| `factory status` | jobs, stages, PRs, cost, factory version |
-| `factory init` / `factory doctor` | set up / check a project (also on the board's Setup page) |
-| `factory --version` / `-v` | print the factory version |
+## Documentation
 
-Start with `"concurrency": 1` in `.factory/config.json` and read every PR until
-you trust it. Commit and push `.factory/config.json`, `.factory/checks.sh` and any
-`.factory/agents/<agent>.md` prompt overrides and `.factory/agents/<agent>.append.md`
-addenda: the gate and the agents use the copies on `origin/<base>`, never the
-working copy; job state and worktrees are gitignored. An override replaces the
-built-in prompt; an addendum is added after it under a `## This project` heading,
-so the factory's own rules stay. The override wins if both exist, an addendum
-that is only HTML comments is ignored, and `factory init` scaffolds commented
-addenda for intake, approver and the security, ui and ux reviewers. The board's Settings page edits `.factory/config.json` and applies
-it to the running factory without a restart; the change still needs committing.
+- [docs/usage.md](docs/usage.md): setting up a project, the board, escalated jobs,
+  configuration, limits, CI waits and job records
+- [docs/guardrails.md](docs/guardrails.md): what agents, branch code and the board may do,
+  the sandbox, the gate, and the board's session checks
+- [AGENTS.md](AGENTS.md): how the code is laid out and the repo's rules, written for coding
+  agents and useful to humans
+- [SECURITY.md](SECURITY.md): reporting a vulnerability, and the boundaries that matter most
 
-`limits` in `.factory/config.json` caps each `checks.sh` run (`checksMinutes`,
-default 30; it and everything it started are killed) and each agent run
-(`agentTurns`, default 300; `agentBudgetUsd`, default 15; `agentMinutes`,
-default 45, its wall clock). A job that hits one stalls with the reason, like
-any other failure. `jobBudgetUsd` (default 25) caps a whole job: once its
-`costUsd` reaches it, the job goes to needs-human before its next builder,
-reviewer or approver run, with the spend and the cap in `decision.md`.
-Feedback or Merge from needs-human gives it a fresh `jobBudgetUsd` on top of
-what it has spent. The Settings page edits `agentMinutes` and `jobBudgetUsd`;
-the other limits stay as the file has them. An agent whose report is
-missing or whose first line isn't valid is asked once more, with the error,
-before the job stalls; `spec.md` must have a `## Acceptance criteria` section,
-and a review without a verdict, or without the factory's record of the commit
-it judged in this round, is removed and run again. A stalled job's error is kept
-in its `job.json`, so it stays stalled across a restart until you retry it.
-Retrying a job that stalled in the middle of a stage change doesn't repeat the
-comments or labels that change already posted.
+## Contributing
 
-`ci` in `.factory/config.json` makes a merge wait for GitHub CI on the gated
-commit, between the push and `gh pr merge`. The factory polls that commit's
-check runs and commit statuses every 15 seconds. When every check passed
-(success, neutral or skipped), it merges. When any check failed, was cancelled
-or timed out, the job goes to needs-human with the failing checks named. When
-no check appeared within `startMinutes` (default 2) of the push, the commit has
-no CI, so it merges and notes that in `round-N/merge-checks.md`. When checks are
-still pending `minutes` (default 30) after the push, the job goes to
-needs-human, naming them. `wait` (default `true`) set to `false` restores
-merging right after the local gate. Merges run one at a time, so the next one
-queues behind a job's CI wait, for up to `ci.minutes`. The board shows the job
-as "merging: waiting for CI" meanwhile. Because the factory now waits, the base
-branch's protection can require the CI check.
-Stopping the factory aborts running agents and checks; a job stopped that way
-is not marked as failed and resumes on the next start. Cancel on the board
-pauses a job instead of stalling it. The pause is kept in the job, so it stays
-paused, showing Resume, until you click it, across restarts too.
+factory-v2 is a personal project. Issues are welcome: bug reports, feature requests and
+questions. Pull requests from outside are not accepted (only collaborators can open them), so
+if you have a fix in mind, describe it in an issue. [CONTRIBUTING.md](CONTRIBUTING.md) says how
+to file a good one. Security reports go through [SECURITY.md](SECURITY.md), not public issues.
 
-A rejected job can be run again from its panel on the board (**Run again**).
-Its folder is kept as `.factory/jobs/<id>.rejected-<n>` and no longer counts as
-a job, so the issue gets a fresh job, with a new number, on the next drain or
-Run issue. Run again doesn't touch labels: the issue needs the `factory` label
-to get that new job.
+## License
 
-Each job folder has an `events.jsonl`: one JSON line per stage change, agent
-run (start and end, with model, round, seconds, cost and any error), gate and
-merge attempt. Only the factory writes it. An `agent-start` line also has the
-`sessionId` it resumes (null for a new session), the `attempt` (2 for a second
-run in the same session), the worktree `head` (null at intake), the `base` sha,
-and the system `prompt`'s `source` (`builtin`, `override` or `addendum`) and
-`sha`. `gate` lines have the `commit` and `base` they checked; `merge` lines
-have the `commit` and `base` that attempt's gate ran on, both null when it ran
-no gate.
+[MIT](LICENSE). The board started from the Nuxt UI starter template, whose copyright notice is
+kept in the license.
 
-Each job's `job.json` has a `provenance` block, written once when the job is
-created: the factory version and git sha (for the board, the sha when it
-started), `claude --version`, the `origin/<base>` sha, sha256 prefixes of
-`.factory/config.json` and `.factory/checks.sh` on that base, and whether the
-sandbox was on. Jobs from before it have none. `factory status` shows the
-version in its `factory` column (`-` for those jobs).
+## Acknowledgements
 
-Running one issue (**Run issue** on the board, or **Run it now** on New request)
-while every slot is busy queues it: the board shows it as queued, and it starts on
-its own when a slot frees up, ahead of what the drain would pick. The queue lives
-in the running factory and is not kept across a restart.
-
-## Guardrails
-
-- Only issues labeled `factory` run; labels need triage access. Issue text
-  reaches agents only as quoted data in `issue.md`, with comments from the
-  author and the operator only.
-- Each agent may write only its own file (the builder: its worktree and
-  `build.md`); other Write/Edit calls are denied. Their shell is guarded too:
-  no agent may merge, ready, close or review a PR, write to GitHub through
-  `gh`, or pass or change git config; read-only agents run only git reads, and
-  the builder pushes only by naming its own branch, without force. The guard
-  reads commands, it is not a sandbox: a shell that writes files or builds a
-  command it can't read still runs as you (unless the sandbox below is on), so
-  protect the base branch on GitHub. After every agent the factory also checks what it changed: any job
-  file other than its report (links included, `events.jsonl` too), the job's
-  routing, stage, error and provenance in `job.json` or the review and decision records, or a report whose verdict differs
-  from the agent's reply, is put back or refused and the job stalls, and so does an agent that only reads but
-  moved the branch or left uncommitted files. Reviewers run one after another,
-  so each can be held to its own verdict.
-- Opt-in sandbox: `"sandbox": { "enabled": true, "domains": [], "maxFileMB": 10 }` in
-  `.factory/config.json` runs every agent's shell in the Claude Agent SDK
-  sandbox and the gate's `checks.sh` in the same sandbox runtime, and an agent
-  run or a gate fails if the sandbox can't start (`doctor` says whether it can). A shell may write the agent's own files and its working
-  folder, the job's worktree (the SDK always allows that; after a read-only
-  agent the factory still checks that HEAD didn't move and no files were
-  left). No shell may write the repo's `.git`, which the SDK would otherwise
-  open to a shell in a worktree, so no agent can move refs, plant objects or
-  redirect git. The builder therefore doesn't commit, push or open its PR:
-  it leaves its changes in the worktree, and each time it stops the factory
-  commits all of them (titled from the `# Build:` line of `build.md`, refused
-  while conflict markers, nested repositories or files over `maxFileMB` are
-  left), pushes the branch and opens the draft PR.
-  On a conflict round the factory starts the merge and the builder resolves
-  the conflicted files. Only the builder reaches the network, and only for
-  packages: the npm registry and the hosts in `domains`, never GitHub. The
-  builder and the UX and UI reviewers may bind local ports for dev servers.
-  Every environment variable named like a secret (the gate's rule below) and
-  the files the gate hides (`gh` config, SSH, cloud and Claude credentials,
-  `~/.factory`) are hidden from every shell. The
-  factory names refs in full (`refs/remotes/origin/<base>`) whether the
-  sandbox is on or not. Verified on macOS (CI runs the sandbox tests there). On
-  Linux it also needs nested user namespaces for its seccomp step, which
-  GitHub's hosted Ubuntu runners refuse (`apply-seccomp: … nested userns is
-  capability-restricted`), so it is untested there. There is no browser
-  under the sandbox, since Chrome can't start in it: agents that view pages are
-  told to read the code and `curl` their dev server. For agents the sandbox
-  covers shells only; Write and Edit stay with the guard above. The gate's
-  `checks.sh`, the builder's code at work, may write the worktree, its own
-  temp folder and a package cache kept per worktree (outside the repo, so it
-  can't poison yours), and nothing else: not `.git`, not your home. It reaches
-  the npm registry and `domains` only, may bind local ports for tests, and
-  never sees secrets (nor Claude's or the factory's own files). Binding local
-  ports also lets it, like the builder, connect to any port on localhost,
-  the board's included: the sandbox can't single one port out, but the board's
-  API requires a per-run session cookie set from the URL `factory` prints, so
-  a local process that sends no `Origin` gets a 403. A repo's own tests that start this sandbox can't, inside
-  it: skip them when `SANDBOX_RUNTIME=1`, as factory-v2's do.
-- The gate runs `checks.sh` as committed on `origin/<base>`, fetched right before, and fails a branch that adds,
-  edits, deletes or renames a file under `protectedPaths` (default
-  `.factory/checks.sh`, `.factory/config.json`, `.github/*`) or anywhere in
-  `.factory/`, which is always protected. Merges happen only through `gh pr merge`, after a re-sync
-  and a second gate, and only while `origin/<base>` is still the base that
-  gate ran against, checked again right before `gh pr merge`. The factory never deploys.
-- `checks.md` and `merge-checks.md` start with `GATE:`, `COMMIT:` (the
-  worktree HEAD) and `BASE:` (the `origin/<base>` sha the checks ran against).
-  The round gate skips `checks.sh` when the builder's last stop check
-  (recorded in the factory's memory, never in a file an agent can write) or
-  this round's `checks.md` passed on a clean worktree at the same HEAD and
-  `BASE:`; the merge gate skips it only when the sync left HEAD unchanged and
-  the round's `checks.md` passed against the current `origin/<base>`. A
-  skipped run is written down with its source, only a PASS is reused, and
-  protected paths are checked every time.
-- After each reviewer and approver run the factory records the verdict, the
-  worktree HEAD it judged, the `origin/<base>` sha and the round in
-  `job.json` (`judged` per lens, `decided` for the approver), and writes
-  `COMMIT:` and `BASE:` under the first line of `review-<lens>.md` and
-  `decision.md`. Those lines are for you; the record in `job.json` is what
-  counts. A lens whose last verdict was PASS on the HEAD under review now isn't
-  run again: its new `review-<lens>.md` is a copy with `REUSED: round-<k>`
-  naming the round it came from. A CHANGES, a PASS on another commit or a
-  missing record runs the reviewer. `review → approve` needs every routed
-  lens recorded on HEAD in this round, and `approve → merging` needs the
-  decision recorded on HEAD in this round; either refuses naming both commits.
-  Your Merge on an escalated job needs no record.
-- `checks.sh` runs without environment variables named like secrets (`*TOKEN*`,
-  `*SECRET*`, `*PASSWORD*`, `*API_KEY*`, `*CREDENTIAL*`, `AUTH`), so branch code
-  never sees the factory's credentials; checks that need one must get it some
-  other way. Text the factory posts on GitHub or shows as an error has
-  credentials in URLs and GitHub/Anthropic tokens masked.
-- The board listens on 127.0.0.1, refuses foreign `Host` headers, API calls
-  from any other origin (other localhost ports included, where job dev servers
-  run branch code) and non-JSON writes. Every API call, reads and the live
-  stream included, also needs a session cookie: `factory` makes a random token
-  each run, kept only in its memory (never in a file or the environment agents
-  and `checks.sh` inherit), and prints `http://localhost:<port>/?token=<t>`.
-  Opening that URL sets an `HttpOnly`, `SameSite=Strict` cookie and drops the
-  token from the address bar, so a local process that sends no `Origin`, such
-  as `curl` from a branch's tests, gets a 403. A browser without the cookie
-  sees a page pointing to the terminal URL. Cookies are not scoped by port, so
-  a job's dev server on `localhost` receives the board's cookie if you open it
-  in the same browser. The cookie therefore carries a second random value, not
-  the printed token, and is enough only for reads: every API write also needs
-  the printed token in an `X-Factory-Session` header. The board's tab gets it
-  from the landing redirect's `#token=` fragment, which never reaches a server,
-  and keeps it in `localStorage`, which is per port.
-- Attached screenshots are uploaded to GitHub as user attachments of the
-  project's repository (the way `gh issue create --attach` does it); nothing is
-  committed or released. Anyone who can see the repository can open them:
-  everyone for a public repo, people with access for a private one. They are
-  never deleted by the factory.
-
-## Develop
-
-```bash
-bun test            # engine: state machine, queue, gate, merge, orchestrator
-bun run lint && bun run typecheck
-bun run dev         # board against FACTORY_PROJECT=/path/to/project
-```
-
-Engine: `server/factory/`. API: `server/api/`. Board: `app/`.
+factory-v2 runs its agents on the
+[Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) and
+[Claude Code](https://github.com/anthropics/claude-code), and sandboxes the gate with
+[@anthropic-ai/sandbox-runtime](https://www.npmjs.com/package/@anthropic-ai/sandbox-runtime).
+The board is built with [Nuxt](https://nuxt.com) and [Nuxt UI](https://ui.nuxt.com), starting
+from the [Nuxt UI starter template](https://github.com/nuxt-ui-templates/starter), with
+[Tailwind CSS](https://tailwindcss.com) and icons from [Lucide](https://lucide.dev) and
+[Simple Icons](https://simpleicons.org). It runs on [Bun](https://bun.sh) and talks to GitHub
+through the [GitHub CLI](https://cli.github.com/).

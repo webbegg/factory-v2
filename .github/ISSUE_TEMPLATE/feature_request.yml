@@ -1,0 +1,20 @@
+name: Feature request
+description: A stage, check, board feature or setting you'd like
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What you're trying to do
+      description: The project you're running the factory on, and where factory-v2 gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help
+      description: The behaviour, setting or board change you have in mind. Screenshots are welcome.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What you tried instead
