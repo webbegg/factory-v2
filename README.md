@@ -16,6 +16,11 @@ only the judgment steps are agents, and every step leaves a file you can read.
 ![status: pre-1.0](https://img.shields.io/badge/status-pre--1.0-yellow)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-board-dark.png">
+  <img alt="The factory board: jobs moving through intake, spec, build, review, approve, needs you and done" src="docs/images/factory-board-light.png" width="800">
+</picture>
+
 </div>
 
 > [!NOTE]
@@ -48,6 +53,15 @@ that pipeline, with you as the place it stops when it shouldn't decide alone.
 - **Agents on a short leash.** Each agent may write only its own file, its shell is guarded,
   secrets are kept out of `checks.sh`, and an opt-in sandbox confines every agent shell and
   the gate. Turns, minutes and dollars are capped per agent run and per job.
+
+## A tour
+
+| | |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-job-dark.png"><img alt="A job waiting on a decision, with its files and round" src="docs/images/factory-job-light.png"></picture> **A job**: the decision it waits on, every file its steps wrote, and its rounds | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/factory-inbox-dark.png"><img alt="The Inbox: jobs waiting on you and on the issue's author" src="docs/images/factory-inbox-light.png"></picture> **Inbox**: what waits on you, and the questions sent to the issue's author |
+
+The images are the board in fixture mode (`FACTORY_FIXTURES=1`), which serves the sample jobs in
+[`fixtures/board/`](fixtures/board).
 
 ## Quick start
 
